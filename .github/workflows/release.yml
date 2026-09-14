@@ -66,6 +66,7 @@ jobs:
                       dist/*.pkg.tar.zst
                       dist/*.exe
                   if-no-files-found: error
+                  retention-days: 7
 
     release:
         needs: build
