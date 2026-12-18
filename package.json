@@ -31,12 +31,14 @@
         "deb",
         "rpm",
         "pacman"
-      ]
+      ],
+      "icon": "build/icons"
     },
     "win": {
       "target": [
         "nsis"
-      ]
+      ],
+      "icon": "build/icon.ico"
     }
   }
 }

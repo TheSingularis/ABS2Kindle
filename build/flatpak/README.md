@@ -1,9 +1,6 @@
 # Flatpak Packaging
 
-> **Status: not published, and not working yet.** Two things block a usable Flatpak:
->
-> - There is no app icon, so the build step that installs `com.abs2kindle.ABS2Kindle.png` fails.
-> - ABS2Kindle needs Calibre's `ebook-convert`, which the sandbox can't reach on the host. It would have to be bundled, or run on the host with `flatpak-spawn --host` (which needs `--talk-name=org.freedesktop.Flatpak`).
+> **Status: not published, and not working yet.** One thing blocks a usable Flatpak: ABS2Kindle needs Calibre's `ebook-convert`, which the sandbox can't reach on the host. It would have to be bundled, or run on the host with `flatpak-spawn --host` (which needs `--talk-name=org.freedesktop.Flatpak`).
 >
 > The manifest also builds from the `dev` branch; point it at a release tag before submitting.
 
@@ -14,7 +11,7 @@
 | `com.abs2kindle.ABS2Kindle.yml` | Flatpak manifest |
 | `com.abs2kindle.ABS2Kindle.desktop` | Desktop entry |
 | `com.abs2kindle.ABS2Kindle.metainfo.xml` | AppStream metadata (required by Flathub) |
-| `com.abs2kindle.ABS2Kindle.png` | 256×256 app icon (add manually) |
+| `com.abs2kindle.ABS2Kindle.png` | 256×256 app icon, rendered from `build/icon.svg` |
 | `generated-sources.json` | Offline npm sources (generated — see below) |
 
 ## Prerequisites
@@ -44,13 +41,12 @@ flatpak-builder --run build-dir build/flatpak/com.abs2kindle.ABS2Kindle.yml abs2
 
 ## Submitting to Flathub
 
-1. Add the app icon at `build/flatpak/com.abs2kindle.ABS2Kindle.png` (256×256 PNG)
-2. Run `flatpak-node-generator` to produce `generated-sources.json`
-3. Fork [flathub/flathub](https://github.com/flathub/flathub) on GitHub
-4. Create a new branch named `com.abs2kindle.ABS2Kindle`
-5. Add all files from this directory to the root of that branch
-6. Open a pull request — Flathub bot will run a validation build
-7. Once approved, Flathub maintainers merge and the app appears in
+1. Run `flatpak-node-generator` to produce `generated-sources.json`
+2. Fork [flathub/flathub](https://github.com/flathub/flathub) on GitHub
+3. Create a new branch named `com.abs2kindle.ABS2Kindle`
+4. Add all files from this directory to the root of that branch
+5. Open a pull request — Flathub bot will run a validation build
+6. Once approved, Flathub maintainers merge and the app appears in
    GNOME Software / KDE Discover automatically
 
 See: https://docs.flathub.org/docs/for-app-authors/submission

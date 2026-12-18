@@ -43,7 +43,8 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
 | `test/` | `comic.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
-| `build/flatpak/` | Flatpak manifest, `.desktop` file, metainfo. Not usable yet (no icon; Calibre isn't reachable from the sandbox) |
+| `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
+| `build/flatpak/` | Flatpak manifest, `.desktop` file, metainfo, icon. Not usable yet: Calibre isn't reachable from the sandbox |
 | `.github/workflows/` | `build.yml` (AppImage + Windows on push to main and PRs), `release.yml` (on `vX.Y` / `vX.Y.Z` tags), `cleanup-storage.yml` |
 
 ## Settings
@@ -114,3 +115,4 @@ The look is part of the brand; match it rather than inventing new styles.
 - Icons: Feather (24px grid, 2px stroke, round caps, `currentColor`) in the `index.html` sprite, used with `<svg class="icon"><use href="#icon-name"></use></svg>`. Add new icons from Feather or Lucide in the same style. No emoji.
 - Radii 6px (controls), 8px (cards), 12px (dialogs); transitions 0.15s, slides about 0.22s.
 - Wordmark: `ABS<span class="dim">2</span>Kindle`, bold, accent colour, the 2 in `--text3`.
+- App icon: an amber book leaning out of a row of grey spines on a `--surface` rounded square (`build/icon.svg`).

@@ -10,6 +10,7 @@ Versions correspond to git tags.
 ## [Unreleased]
 
 ### Added
+- ABS2Kindle has its own app icon: an amber book pulled from a shelf. It shows in your taskbar, app menu and the Windows installer instead of the generic Electron icon
 - Send comics to your Kindle: CBZ, CBR and CB7 files are now converted into Kindle books automatically
 - If Kindle Comic Converter is installed, it can be used for sharper, full-screen comic pages. If it fails, the app falls back to Calibre so the comic still gets sent
 - New Comics section in Settings: choose the converter, your Kindle model, right-to-left reading for manga, and whether to keep colour
