@@ -1,27 +1,75 @@
-# ABS2Kindle
+<p align="center">
+  <img src="docs/images/wordmark.svg" alt="ABS2Kindle" width="360">
+</p>
 
-Send ebooks from your [Audiobookshelf](https://www.audiobookshelf.org/) library directly to a connected Kindle.
+<p align="center">
+  Send ebooks, comics and PDFs from your <a href="https://www.audiobookshelf.org/">Audiobookshelf</a> library straight to a Kindle over USB, converted and matched to your Kindle library.
+</p>
+
+<p align="center">
+  <a href="https://github.com/TheSingularis/ABS2Kindle/releases/latest">Download</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
+![The All Books view with three books selected and a Kindle Paperwhite connected](docs/images/library.png)
+
+ABS2Kindle is a desktop app for Linux and Windows. Pick books from your Audiobookshelf (ABS) server, click **Send to Kindle**, and it downloads each one, converts it to a Kindle format, writes in the book's Amazon ID so your Kindle shows the right cover, and copies it over USB. No email, no Amazon account, no cloud.
+
+## Contents
+
+- [Features](#features)
+- [Install](#install)
+- [Requirements](#requirements)
+- [Getting started](#getting-started)
+- [Using ABS2Kindle](#using-abs2kindle)
+- [Settings](#settings)
+- [How sending works](#how-sending-works)
+- [Troubleshooting](#troubleshooting)
+- [Building from source](#building-from-source)
+- [Credits](#credits)
 
 ## Features
 
-- **Home page** — personalized shelves mirroring the ABS Home view: Continue Series, Recently Added, Recent Series, Discover, Read Again, and Newest Authors (requires an authenticated session; shelves populate as you use ABS)
-- Browse your ABS library and select books to send — search, sort (title / author / date added), and filter (all / has ASIN / missing ASIN)
-- Auto-detects connected Kindle devices on **Windows** (MTP via Shell.Application), **KDE**, **GNOME**, and other Linux desktops
-- Converts EPUB → AZW3 via Calibre ebook-convert before transfer
-- **Comics** — CBZ, CBR and CB7 files are converted for the Kindle with Calibre, or with [Kindle Comic Converter](https://github.com/ciromattia/kcc) (KCC) when it's installed. If a book folder has both a comic and an EPUB, the comic is sent
-- **PDFs** are sent to the Kindle as they are
-- Injects the book's ASIN into the AZW3 so it matches your Kindle library
-- Transfers the AZW3 directly to the Kindle's documents folder
-- **Windows**: ASIN-to-cover matching is cached locally and resolved in the background — covers appear automatically after transfer
+- **Browse your library.** A Home view with your ABS shelves (Continue Series, Recently Added, Discover, Read Again) and an All Books grid with search, sort and filters.
+- **Send in one click.** Select any number of books and send them together. Up to three are prepared at once, with live progress for each.
+- **Covers on your Kindle.** Each book's ASIN (the ID that lets your Kindle match the book to Amazon's catalogue) is written into the file, so the Kindle shows the real cover.
+- **Comics.** CBZ, CBR and CB7 files are converted too, with Calibre or, if it's installed, [Kindle Comic Converter](https://github.com/ciromattia/kcc) (KCC).
+- **PDFs** are sent as they are.
+- **See what's already on your Kindle.** Books already on the device get an **On Kindle** badge, and the device view lists what's there so you can remove books.
+- **Works with your desktop.** Finds Kindles on Windows, KDE Plasma, GNOME and other Linux desktops without extra drivers.
+- **Sign in with SSO** if your ABS server uses OpenID Connect, or use an API key.
+
+## Install
+
+Download the latest version from the [Releases page](https://github.com/TheSingularis/ABS2Kindle/releases/latest).
+
+| Platform | File | How to install |
+|---|---|---|
+| Windows | `ABS2Kindle.Setup.<version>.exe` | Run the installer |
+| Any Linux | `ABS2Kindle-<version>.AppImage` | `chmod +x ABS2Kindle-*.AppImage`, then run it |
+| Debian / Ubuntu | `abs2kindle_<version>_amd64.deb` | `sudo apt install ./abs2kindle_*_amd64.deb` |
+| Fedora / openSUSE | `abs2kindle-<version>.x86_64.rpm` | `sudo dnf install ./abs2kindle-*.x86_64.rpm` |
+
+On Arch, use the AppImage, or [build a pacman package](#building-from-source) yourself. ABS2Kindle isn't in the AUR or on Flathub yet.
+
+You also need Calibre installed; see [Requirements](#requirements).
 
 ## Requirements
 
-### Runtime
+| | |
+|---|---|
+| **Audiobookshelf** | A server you can reach from this computer, with at least one book library |
+| **Calibre** | Needed to convert books. ABS2Kindle uses Calibre's `ebook-convert` tool. [Download Calibre](https://calibre-ebook.com/download) |
+| **A Kindle** | Connected by USB and unlocked. Tested with a Kindle Paperwhite |
+| **Operating system** | Windows 10/11 or Linux (x86-64). macOS isn't supported yet: the app runs, but it won't find a Kindle |
 
-- [Electron](https://www.electronjs.org/) — must be available on `PATH` or set in `package.json`
-- [Calibre](https://calibre-ebook.com/) (`ebook-convert`) — required for EPUB → AZW3 conversion
+### Installing Calibre
 
-**Linux** — install via your package manager:
+**Windows:** install Calibre from [calibre-ebook.com](https://calibre-ebook.com/download_windows). ABS2Kindle finds it in the usual install folders, so there's nothing to configure.
+
+**Linux:** install it from your package manager.
 
 | Distro | Command |
 |---|---|
@@ -30,146 +78,201 @@ Send ebooks from your [Audiobookshelf](https://www.audiobookshelf.org/) library 
 | Fedora | `sudo dnf install calibre` |
 | NixOS | Add `calibre` to `environment.systemPackages`, then `sudo nixos-rebuild switch` |
 
-**Windows** — download and install from [calibre-ebook.com/download](https://calibre-ebook.com/download). The app automatically finds Calibre in the standard install locations (`Program Files\Calibre2`, `Program Files (x86)\Calibre2`, or `%LOCALAPPDATA%\Calibre2`). If Calibre is not found, a prompt with a download link is shown in the transfer panel.
+If Calibre is missing, **Settings** in the sidebar turns amber and the Settings page shows a download link. Restart ABS2Kindle after installing it.
 
-### Kindle detection
+### Optional: Kindle Comic Converter
 
-Kindles connect via MTP. ABS2Kindle automatically selects the right method for your platform:
+Comics work with Calibre alone. For sharper, full-screen pages and Kindle's panel view, install KCC's command-line tool, `kcc-c2e`:
 
-#### Windows
+1. Install [Kindle Comic Converter](https://github.com/ciromattia/kcc) and make sure `kcc-c2e` is on your `PATH`, or note where it is. A `kcc-c2e.py` path works too and is run with Python.
+2. KCC needs Amazon's `kindlegen` to make Kindle files. On Windows it's found automatically once [Kindle Previewer](https://kdp.amazon.com/en_US/help/topic/G202131170) is installed. On Linux, follow [KCC's kindlegen instructions](https://github.com/ciromattia/kcc/wiki/Installation#kindlegen).
+3. KCC also needs `7z` to open comic archives (`p7zip` on most distros).
 
-Detection uses the Windows Shell (`Shell.Application` COM). No drivers or extra software required — just plug in your Kindle, unlock it, and click **↻ Refresh**.
+Then check **Settings → Comics**: it says whether KCC was found.
 
-Book transfers use the same Shell.Application COM interface. Because Windows MTP does not allow reading file contents directly, ASIN matching is handled via a local cache (`kindle-asin-cache.json`) that is populated on first transfer and updated in the background.
+## Getting started
 
-#### Linux
+### 1. Connect to your server
 
-ABS2Kindle tries three detection methods in order, automatically:
+Open **Settings** and type your server's address into **Server URL**, for example `http://192.168.1.10:13378`. It saves on its own once you stop typing: a green tick means ABS2Kindle found an Audiobookshelf server there, and a red cross means it didn't (the address isn't saved).
 
-| Priority | Method | Works on |
+![Settings, showing the server URL, sign-in options and comic settings](docs/images/settings-server.png)
+
+Then sign in one of two ways:
+
+- **API Key.** In Audiobookshelf, go to **Settings → Users → API Keys** and create a key for your user (Audiobookshelf 2.26 or later; only admins can create keys). Paste it into **API Key**, click **Save**, then **Test Connection** to check it.
+- **OIDC / SSO.** If your server has OpenID Connect set up (Audiobookshelf **Settings → Authentication**), switch to **OIDC / SSO** and click **Sign in with SSO**. Your server's login page opens in a window; sign in as usual and ABS2Kindle keeps the session. If the button is greyed out, the server doesn't have OpenID Connect turned on.
+
+### 2. Plug in your Kindle
+
+Connect it by USB, unlock it, and wait until it shows that it's connected. Click **Refresh** under **Devices** if it doesn't appear on its own. The sidebar shows its name and how many books are on it.
+
+### 3. Send books
+
+Go to **All Books** or **Home**, click the books you want (they get an amber outline), and click **Send to Kindle** at the bottom right.
+
+![Sending five books: two done, three still converting](docs/images/transfer-progress.png)
+
+Each book shows its progress: downloading, converting, copying, done. When everything's finished, click **Done**. The books are now in your Kindle's library and get an **On Kindle** badge in ABS2Kindle.
+
+## Using ABS2Kindle
+
+### Home
+
+![The Home view with Continue Series, Recently Added and Discover shelves](docs/images/home.png)
+
+Home shows the same shelves as the Audiobookshelf home page: **Continue Series**, **Recently Added**, **Discover** and **Read Again**. Shelves fill in as you use Audiobookshelf. Click books on any shelf to select them for sending.
+
+### All Books
+
+The full library as a grid. Use the toolbar to:
+
+- **Search** by title or author
+- **Sort** by date added (newest first), title or author
+- **Filter** to all books, books with an ASIN, or books missing one
+
+Each cover can show two badges:
+
+| Badge | Meaning |
+|---|---|
+| Blue tick, top right | The book has an ASIN in Audiobookshelf, so your Kindle will show its cover |
+| Amber dash, top right | No ASIN. The book still sends, but your Kindle may show a plain cover. Add the ASIN in Audiobookshelf (**Match** or edit the book's details) to fix this |
+| Green Kindle, bottom left | The book is already on the connected Kindle |
+
+ABS2Kindle uses the first book library on your server.
+
+### Your Kindle
+
+![The Kindle view listing the books on a Kindle Paperwhite](docs/images/kindle-device.png)
+
+Click your Kindle in the sidebar to see what's on it. Books sent from ABS2Kindle are matched to your library and show their cover and author. Files added some other way show their file name. Click the bin icon to remove a book from the Kindle. Click **Library** to go back.
+
+## Settings
+
+| Setting | What it does |
+|---|---|
+| **Server URL** | Your Audiobookshelf address. Saved automatically once ABS2Kindle confirms there's a server there |
+| **API Key / OIDC / SSO** | How you sign in. See [Getting started](#1-connect-to-your-server) |
+| **Save** | Saves the API key |
+| **Test Connection** | Checks the address and key, and says how many libraries it found |
+| **Sign in with SSO** | Opens your server's login page (OIDC / SSO only) |
+| **Comic converter** | **Automatic** uses KCC if it's installed and falls back to Calibre if KCC fails. **Calibre** always uses Calibre. **Kindle Comic Converter only** never falls back, so you see KCC's error if it fails |
+| **Kindle model (used by KCC)** | Tells KCC your screen size. Has no effect on Calibre |
+| **KCC command path** | Where `kcc-c2e` is, if it isn't on your `PATH`. The line under **Comic converter** says whether it was found |
+| **Read comics right to left (manga)** | Treats comics as manga, so pages and split spreads read right to left |
+| **Keep colour (for colour Kindles)** | Leaves comic pages in colour instead of greyscale |
+
+![The Comics section of Settings](docs/images/settings-comics.png)
+
+Settings are stored in `settings.json` in ABS2Kindle's data folder in your user profile.
+
+## How sending works
+
+For each book, ABS2Kindle:
+
+1. **Downloads** the ebook from Audiobookshelf. If the book's folder has a comic (CBZ, CBR or CB7) as well as an EPUB, the comic is used.
+2. **Converts** it with Calibre:
+   - **EPUB and MOBI** become AZW3, sized for a Kindle Paperwhite screen
+   - **Comics** become AZW3 with one page per screen, or MOBI if KCC is used
+   - **PDFs** aren't converted
+3. **Adds the ASIN** from Audiobookshelf to the AZW3, so the Kindle can look up the cover. Calibre normally writes a random ID there. Skipped if the book has no ASIN, and for KCC files, which must not be modified.
+4. **Copies** the file to the Kindle's `documents` folder, named after the book's title.
+
+Up to three books download and convert at the same time. Copies to the Kindle happen one at a time, because a Kindle only handles one USB transfer at once.
+
+For the details of the ASIN step, see [`.vscode/notes/azw3-asin-injection.md`](.vscode/notes/azw3-asin-injection.md).
+
+## Troubleshooting
+
+**No Kindle is detected**
+- Make sure the Kindle is unlocked and shows that it's connected, then click **Refresh**.
+- Unplug it and plug it back in.
+- Try another USB cable or port. Some cables only charge.
+- On Linux, see [How ABS2Kindle finds your Kindle](#how-abs2kindle-finds-your-kindle) below for what your desktop needs.
+
+**"Device busy" or "Dolphin may be holding the device"** (Linux)
+Another app is using the Kindle, usually a file manager window showing it. Close that window and send again. On KDE this shouldn't happen, because ABS2Kindle shares KDE's own connection to the Kindle.
+
+**"Calibre not found"**
+Install Calibre (see [Requirements](#installing-calibre)) and restart ABS2Kindle.
+
+**A book shows a plain cover on the Kindle**
+The book had no ASIN in Audiobookshelf when it was sent. Add one in Audiobookshelf, remove the book from the Kindle, and send it again.
+
+**Books added to the Kindle some other way show only a file name**
+ABS2Kindle matches books by the ASIN inside the file, then by title. Books sent by email, Calibre or another app may have no ASIN, or a different one. They still work on the Kindle.
+
+**The SSO button is greyed out**
+Your Audiobookshelf server doesn't have OpenID Connect turned on, or the **Server URL** isn't saved yet (look for the green tick).
+
+**Comics fail with KCC**
+KCC usually fails because `kindlegen` is missing. In **Automatic** mode the comic is converted with Calibre instead. In **Kindle Comic Converter only** mode the error is shown.
+
+**Windows: the app won't start after a crash**
+Only one copy of ABS2Kindle can run at a time. End any leftover ABS2Kindle or `electron.exe` process in Task Manager, then start it again.
+
+### How ABS2Kindle finds your Kindle
+
+Kindles connect over MTP, a USB file-transfer protocol. ABS2Kindle picks the right method for your system:
+
+| System | Method | What you need |
 |---|---|---|
-| 1 | GVFS FUSE mount | GNOME and most non-KDE desktops |
-| 2 | KDE `kmtpd` D-Bus + `kioclient5` | KDE Plasma (no extra config needed) |
-| 3 | `jmtpfs` FUSE mount | Any desktop, if `jmtpfs` is installed |
+| Windows | Windows' built-in device support | Nothing |
+| GNOME and most other Linux desktops | The desktop's own mount (GVFS, under `/run/user/<uid>/gvfs/`) | Nothing |
+| KDE Plasma | KDE's MTP service (kmtpd) and `kioclient5` | Nothing; both come with Plasma |
+| Any Linux desktop | `jmtpfs` | Install `jmtpfs`, used only if the above find nothing |
+| Older Kindles (USB drive mode) | A mounted drive under `/media`, `/run/media` or `/mnt` whose name contains "kindle" | Nothing |
 
-**KDE users**: no configuration required. The app talks directly to KDE's own MTP daemon (`kmtpd`) over D-Bus and copies files using `kioclient5`, which is part of the standard KDE install.
-
-**Non-KDE users** (GNOME, XFCE, etc.): the app reads the GVFS mount at `/run/user/<uid>/gvfs/`. If that isn't available, install `jmtpfs` as a fallback.
-
-##### Installing `jmtpfs` (non-KDE fallback only)
+<details>
+<summary>Installing jmtpfs</summary>
 
 | Distro | Command |
 |---|---|
 | Arch / Manjaro | `sudo pacman -S jmtpfs` |
 | Debian / Ubuntu | `sudo apt install jmtpfs` |
 | Fedora | `sudo dnf install jmtpfs` |
-| NixOS | Add `jmtpfs` to `environment.systemPackages` in `configuration.nix`, then `sudo nixos-rebuild switch` |
+| NixOS | Add `jmtpfs` to `environment.systemPackages`, then `sudo nixos-rebuild switch` |
 
-### Comics (optional: Kindle Comic Converter)
+</details>
 
-Comics work out of the box with Calibre. For sharper, full-screen pages with Kindle panel view, install Kindle Comic Converter's command-line tool, `kcc-c2e`:
+On Windows the file can't be read back from the Kindle, so ABS2Kindle remembers which ASIN it wrote to each file in `kindle-asin-cache.json`, and reads ASINs from older files in the background.
 
-- Put `kcc-c2e` on your `PATH`, or enter its location under **Settings → Comics → KCC command path** (a `kcc-c2e.py` path is run with Python)
-- KCC needs Amazon's `kindlegen` to make Kindle files. On Windows and macOS it is found automatically once [Kindle Previewer](https://kdp.amazon.com/en_US/help/topic/G202131170) is installed. On Linux, follow [KCC's kindlegen instructions](https://github.com/ciromattia/kcc/wiki/Installation#kindlegen)
-- KCC also needs `7z` to open CBZ/CBR/CB7 files
+## Building from source
 
-In **Settings → Comics** you can choose the converter (*Automatic* uses KCC when it's found and falls back to Calibre if KCC fails), pick your Kindle model for KCC, turn on right-to-left reading for manga, and keep colour for colour Kindles.
-
-## Setup
-
-1. Clone the repo and install JS dependencies:
-   ```sh
-   git clone https://github.com/TheSingularis/ABS2Kindle
-   cd ABS2Kindle
-   npm install
-   ```
-2. Run:
-   ```sh
-   # Linux
-   npm start
-
-   # Windows
-   npm run start:windows
-   ```
-3. Open **Settings**, enter your Audiobookshelf server URL and choose an auth method:
-
-   The **Server URL** field auto-saves after you stop typing — a green ✓ badge confirms it was saved. If the URL doesn't respond as a valid ABS server, a red ✗ badge is shown and the URL is not saved.
-
-   **API Key** (default)
-   - Paste your ABS API key into the *API Key* field and click **Save**
-   - You can find your key in ABS → Config → Users → *your account*
-
-   **OIDC / SSO**
-   - Switch the toggle to *OIDC / SSO*
-   - The server URL is saved automatically once validated; click **Sign in with SSO**
-   - A browser window will open showing your server's login page
-   - Log in as normal — the app captures the token automatically and saves it
-   - The OIDC option is only available if your ABS server has OpenID Connect configured (ABS Settings → Authentication → OpenID Connect)
-
-4. Plug in your Kindle and click **↻ Refresh** in the Devices panel
-
-## Transfer Pipeline
-
-When you send a book, ABS2Kindle runs these steps automatically (comics and PDFs are covered below):
-
-1. **Fetch metadata** — retrieves title and ASIN from the ABS server
-2. **Download EPUB** — downloads the ebook from ABS to a temp file
-3. **Convert** — runs `ebook-convert` (Calibre) to produce an AZW3 optimised for Kindle Paperwhite (`--output-profile=kindle_pw3`)
-4. **Inject ASIN** — patches the EXTH block of the AZW3 in-place so Kindle matches it to your library (skipped if the item has no ASIN in ABS)
-5. **Copy to Kindle** — transfers the AZW3 to the Kindle's documents folder
-
-Progress for each step is shown in the UI next to the book.
-
-**Comics** follow the same steps, with two differences:
-
-- If the item has a CBZ/CBR/CB7 file, that file is downloaded even when ABS has an EPUB set as the primary ebook
-- Conversion uses Calibre's comic converter (AZW3, ASIN injected as above) or KCC (MOBI, sent unchanged — KCC's files must not be modified)
-
-**PDFs** are downloaded and copied to the Kindle unchanged.
-
-## Troubleshooting
-
-**Books transferred by other apps don't show covers or match library entries**
-ABS2Kindle identifies books on your Kindle by matching the ASIN embedded in the AZW3 file against your ABS library metadata. Books added via other means (Calibre, Send-to-Kindle email, direct copy, etc.) may not have an ASIN at all, or may carry a different ASIN than the one stored in ABS. These books will still appear in the Kindle view but without a cover or a matched library entry — they show only the raw filename. This is expected behaviour and does not affect books sent through this app.
-
-**Calibre not found**
-The Settings nav item will turn amber with a warning icon as soon as the app starts. Open Settings to see a banner with a direct download link for your platform. The transfer panel will also show a "Calibre not found" message if you attempt a transfer before installing. Install Calibre and restart the app — the warning clears automatically.
-
-**Kindle not detected (Windows)**
-- Make sure the Kindle is unlocked and showing "Connected" on its screen
-- Try unplugging and replugging, then click **↻ Refresh**
-- If another instance of the app is still running in the background, kill it (`taskkill /F /IM electron.exe`) before launching again
-
-**Kindle shows as "busy" (non-KDE Linux only)**
-Another process is holding the USB interface. This shouldn't happen on KDE since the app uses kmtpd directly. On other desktops, make sure no file manager has the device open.
-
-**Transfer fails with "Dolphin may be holding the device"**
-A Dolphin window is actively browsing the Kindle. Close it and try again — the app will retry automatically on the next send.
-
-**Kindle not detected at all**
-- Make sure the Kindle is unlocked and showing "Connected" on its screen
-- Try unplugging and replugging, then click **↻ Refresh**
-- KDE users: verify `kioclient5` is on your PATH (`which kioclient5`)
-- Non-KDE users: verify `jmtpfs -l` lists the device
-
-## Building
+You need [Node.js](https://nodejs.org/) 22 or later and Git.
 
 ```sh
-# Linux (AppImage + deb)
-npm run build:linux
+git clone https://github.com/TheSingularis/ABS2Kindle
+cd ABS2Kindle
+npm install
 
-# Windows (NSIS installer)
-npm run build:win
+# Run
+npm run start:windows      # Windows, and Linux with Electron from npm
+npm start                  # NixOS (uses the system Electron)
+
+# Test (the end-to-end tests also need Calibre)
+npm test
+
+# Package
+npm run build:linux        # AppImage, .deb, .rpm and pacman package in dist/
+npm run build:win          # Windows installer in dist/
 ```
 
-## Stack
+`npm start` runs Electron from `/run/current-system/sw/bin/electron`, which only exists on NixOS. Elsewhere, use `npm run start:windows` (it runs `electron .` from `node_modules`).
 
-- Electron (frameless window, context-isolated renderer)
-- Plain HTML/CSS/JS — no frontend framework
-- Node `http`/`https` for ABS API requests
-- KDE: `kioclient5` + kmtpd D-Bus for Kindle access
-- GNOME/other: GVFS FUSE mount or `jmtpfs`
+The app is plain HTML, CSS and JavaScript on Electron, with no frontend framework. `src/main.js` is the main process, `src/lib/` holds the Audiobookshelf client, Kindle detection, transfer and comic code, and `src/renderer/` is the interface.
 
-## Changelog
+Pushes and pull requests build an AppImage and a Windows installer in GitHub Actions. Pushing a `v*` tag builds the Linux and Windows packages and publishes them as a release.
 
-See [CHANGELOG.md](CHANGELOG.md) for version history.
+## Credits
+
+- [Audiobookshelf](https://www.audiobookshelf.org/), the self-hosted server this app talks to
+- [Calibre](https://calibre-ebook.com/) for ebook conversion
+- [Kindle Comic Converter](https://github.com/ciromattia/kcc) for comic conversion
+- Interface icons from [Feather](https://feathericons.com/) (MIT licence)
+
+See [CHANGELOG.md](CHANGELOG.md) for what's changed in each version.
+
+---
+
+ABS2Kindle is an independent project. It is not created or endorsed by Amazon or the Audiobookshelf project. Kindle is a trademark of Amazon.com, Inc. or its affiliates.
