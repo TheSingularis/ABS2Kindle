@@ -1,5 +1,12 @@
 # Flatpak Packaging
 
+> **Status: not published, and not working yet.** Two things block a usable Flatpak:
+>
+> - There is no app icon, so the build step that installs `com.abs2kindle.ABS2Kindle.png` fails.
+> - ABS2Kindle needs Calibre's `ebook-convert`, which the sandbox can't reach on the host. It would have to be bundled, or run on the host with `flatpak-spawn --host` (which needs `--talk-name=org.freedesktop.Flatpak`).
+>
+> The manifest also builds from the `dev` branch; point it at a release tag before submitting.
+
 ## Files
 
 | File | Purpose |
@@ -37,7 +44,7 @@ flatpak-builder --run build-dir build/flatpak/com.abs2kindle.ABS2Kindle.yml abs2
 
 ## Submitting to Flathub
 
-1. Add the app icon at `flatpak/com.abs2kindle.ABS2Kindle.png` (256×256 PNG)
+1. Add the app icon at `build/flatpak/com.abs2kindle.ABS2Kindle.png` (256×256 PNG)
 2. Run `flatpak-node-generator` to produce `generated-sources.json`
 3. Fork [flathub/flathub](https://github.com/flathub/flathub) on GitHub
 4. Create a new branch named `com.abs2kindle.ABS2Kindle`

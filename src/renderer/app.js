@@ -111,7 +111,7 @@ function renderKindleSidebar() {
     list.innerHTML = `
       <div class="no-device device-busy">
         ${iconHtml("alert")} <strong>${busyEntry.name}</strong> detected but busy<br>
-        <span class="device-busy-hint">System MTP daemon is holding the USB interface.<br>Apply the udev rule in README.md, then replug.</span>
+        <span class="device-busy-hint">Another app is using the Kindle.<br>Close it, then unplug and replug the Kindle.</span>
       </div>`;
     selectedKindle = null;
     updateBottomBar();
@@ -827,7 +827,7 @@ const txferRowMap = new Map();
 // Step labels shown in each book row as the transfer advances.
 const TXFER_STEP_LABELS = {
   downloading: "Downloading…",
-  converting: "Converting to AZW3…",
+  converting: "Converting for Kindle…",
   copying: "Copying to Kindle…",
   done: "Done",
   error: "Error",
@@ -1105,7 +1105,7 @@ function setOidcPillAvailable(available) {
   const oidcResult = document.getElementById("oidc-result");
   oidcLoginBtn.disabled = !available;
   if (!available) {
-    oidcResult.innerHTML = `${iconHtml("x")} This server does not have OIDC / SSO configured. Make sure you're running ABS 3.5+ and that OIDC is set up correctly.`;
+    oidcResult.innerHTML = `${iconHtml("x")} This server doesn't have OpenID Connect turned on. An admin can set it up in Audiobookshelf under Settings → Authentication.`;
     oidcResult.className = "err";
   } else {
     // Clear any stale "not configured" message; leave success messages intact.

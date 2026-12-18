@@ -2,6 +2,7 @@
   "name": "abs2kindle",
   "version": "0.2.3",
   "description": "Send ebooks from Audiobookshelf to your Kindle",
+  "license": "MIT",
   "author": {
     "name": "TheSingularis",
     "email": "contact@abs2kindle.app"

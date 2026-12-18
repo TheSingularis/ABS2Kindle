@@ -9,122 +9,130 @@
   3. Commit the changelog before or alongside the tag.
   4. Write a **verbose GitHub release body** that includes every `Added` / `Fixed` / `Changed` / `Removed` item from that version's changelog section — never just a one-liner.
 
+- **Protect the EPUB/MOBI → AZW3 + ASIN path.** Any change near `send-to-kindle`, `convertEpubToAzw3` or `injectAsinIntoAzw3` must keep `npm test` green; `test/send-to-kindle.test.js` compares this branch against `main` with real Calibre.
+- **Never commit secrets.** Server URLs, API keys and item IDs come from environment variables (see `scripts/test-transfer.js`).
+
 ## Project
 
-Electron app that connects an Audiobookshelf (ABS) server to a Kindle.
-Think knockoff iTunes for ABS → Kindle: browse the library, select audiobooks/ebooks, send to a detected Kindle device.
+Electron desktop app (Linux and Windows) that connects an Audiobookshelf (ABS) server to a Kindle plugged in over USB: browse the library, select ebooks or comics, and send them to the detected Kindle. Books are converted with Calibre, the ASIN is patched into the AZW3, and the file is copied to the Kindle's `documents` folder.
 
 ## Stack
 
-- **Runtime**: System Electron (`/run/current-system/sw/bin/electron`)
+- **Runtime**: Electron. `npm start` uses the NixOS system Electron (`/run/current-system/sw/bin/electron "$PWD"`); `npm run start:windows` runs `electron .` from `node_modules` (works on Linux too)
 - **Entry**: `src/main.js`
-- **Renderer**: `src/renderer/index.html` + `src/renderer/app.js` + `src/renderer/style.css`
+- **Renderer**: `src/renderer/index.html` + `src/renderer/app.js` + `src/renderer/style.css` — plain HTML/CSS/JS, no framework
 - **Preload bridge**: `src/preload.js` (context-isolated, `window.api`)
-- **Build**: `electron-builder` — targets AppImage/deb (Linux) and NSIS (Windows)
-- **Dev run**: `npm start` → `electron "$PWD"` (Linux); `npm run start:windows` → `electron .` (Windows)
-- **Kindle transport (KDE/MTP)**: `kioclient5` + kmtpd D-Bus (primary on KDE); GVFS FUSE (GNOME); `jmtpfs` FUSE (non-KDE fallback)
+- **Conversion**: Calibre `ebook-convert` (required); Kindle Comic Converter `kcc-c2e` (optional, comics only)
+- **Build**: `electron-builder` — Linux AppImage/deb/rpm/pacman, Windows NSIS
+- **Tests**: `npm test` → `node --test "test/*.test.js"` (end-to-end tests skip without Calibre)
+- **CI**: `.github/workflows/build.yml` builds AppImage + exe on push/PR; `release.yml` builds and publishes on `v*` tags; `cleanup-storage.yml` prunes old artifacts weekly
 
 ## File Map
 
-| File                      | Role                                                                                                  |
-| ------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `src/main.js`             | Main process: window, IPC handlers, settings, Kindle detection, file transfer, Linux protocol handler |
-| `src/preload.js`          | Exposes `window.api` to renderer via `contextBridge`                                                  |
-| `src/renderer/app.js`     | Renderer logic: navigation, settings form, library UI, Kindle sidebar, transfer progress              |
-| `src/renderer/index.html` | App shell: titlebar, sidebar, library grid, settings panel                                            |
-| `src/lib/comic.js`        | Comic/PDF support: format sniffing, picking the comic file in an item, Calibre/KCC comic conversion. Returns null for anything the EPUB/MOBI path handles |
-| `test/`                   | `npm test` — unit tests plus a regression test that runs the EPUB/MOBI path against `main` (needs Calibre) |
-| `src/renderer/style.css`  | Styles (includes `.device-busy` / `.device-busy-hint` for busy-device state)                          |
+| File | Role |
+| --- | --- |
+| `src/main.js` | Main process: window, IPC handlers, Calibre probe, OIDC login window, `send-to-kindle` pipeline, Kindle listing/delete, Windows ASIN cache, Linux protocol handler |
+| `src/preload.js` | Exposes `window.api` to the renderer via `contextBridge` |
+| `src/lib/settings.js` | `settingsStore` (shared object), `loadSettings()`, `saveSettings()` |
+| `src/lib/abs-client.js` | `absRequest()` (GET `/api/...` with Bearer token) and `downloadFile()` |
+| `src/lib/kindle-detect.js` | `findKindleMounts()` (GVFS + USB mass storage), `findKmtpdDevices()`, `findJmtpfsDevices()`, `findKindleMountsWindows()` |
+| `src/lib/kindle-transfer.js` | `detectEbookFormat()`, `convertEpubToAzw3()`, `injectAsinIntoAzw3()`, `readAsinFromAzw3()`, `copyToKindle()` (kmtpd / GVFS / Windows MTP) |
+| `src/lib/comic.js` | Comic/PDF support: format sniffing, choosing the comic file in an item, Calibre/KCC comic conversion. `classifySpecialFormat()` returns `null` for anything the EPUB/MOBI path handles |
+| `src/renderer/app.js` | Navigation, Home shelves, library grid, Kindle view, transfer overlay, settings (server, auth, comics) |
+| `src/renderer/index.html` | App shell and SVG icon sprite (Feather icons) |
+| `src/renderer/style.css` | Styles; colour tokens in `:root` |
+| `test/` | Unit tests, regression test vs `main`, comic/PDF end-to-end tests, shared helpers |
+| `scripts/test-transfer.js` | Manual end-to-end script against a real server and KDE Kindle; reads `ABS_SERVER_URL`, `ABS_API_KEY`, `ABS_ITEM_ID`, `KINDLE_KIO_URI` |
+| `build/flatpak/` | Unpublished Flatpak manifest (no icon yet; Calibre isn't reachable from the sandbox) |
+| `docs/images/` | README screenshots and wordmark |
 
 ## Authentication
 
-**API key only.** There is no OAuth/OIDC flow.
+Two methods, chosen with the pill toggle in Settings. Both end with a token in `settingsStore.apiKey`, sent as `Authorization: Bearer <token>` on every ABS request.
 
-- User enters `serverUrl` + `apiKey` in Settings
-- Saved to `settings.json` via `save-settings` IPC → `saveSettings()`
-- `test-connection` IPC hits `{serverUrl}/api/libraries` with `Authorization: Bearer <apiKey>` using Node `http`/`https`
-- No `crypto`, no `net: electronNet`, no OIDC session state anywhere in the codebase
+- **API Key** — the user pastes a key (ABS 2.26+: Settings → Users → API Keys). **Save** writes `{ serverUrl, apiKey, authMethod: "apikey" }`; **Test Connection** calls `test-connection`.
+- **OIDC / SSO** — enabled when `GET {serverUrl}/status` lists `openid` in `authMethods`. `start-oidc-login` opens a modal `BrowserWindow` (isolated session `persist:oidc-flow`) at `/auth/openid` with PKCE (`S256`), `redirect_uri=abs2kindle://callback`, `client_id=ABS2Kindle`. The `abs2kindle://callback?code=…&state=…` redirect is intercepted on `will-navigate` / `will-redirect`, the code is exchanged at `/auth/openid/callback`, and the returned token is saved as `apiKey` with `authMethod: "oidc"`.
+
+The Server URL field auto-saves 800 ms after typing stops, only if `GET {serverUrl}/ping` returns `{ success: true }`; it then re-checks OIDC availability.
 
 ## Settings Storage
 
 - Path: `app.getPath("userData")/settings.json`
-- Shape: `{ serverUrl, apiKey }`
+- Keys: `serverUrl`, `apiKey`, `authMethod` (`"apikey"` | `"oidc"`), `comicConverter` (`"auto"` | `"calibre"` | `"kcc"`), `kccProfile` (e.g. `"KPW5"`), `kccPath`, `comicManga`, `comicColor`
 - Loaded at startup via `loadSettings()`, merged on save via `saveSettings(data)`
-- **ASIN cache**: `app.getPath("userData")/kindle-asin-cache.json` — maps `filename → asin` for Windows MTP devices; written after successful transfer, evicted on delete, persisted across sessions
+- **ASIN cache**: `app.getPath("userData")/kindle-asin-cache.json` — maps `filename → asin` for Windows MTP devices; written after a transfer that wrote an ASIN, evicted on delete
 
 ## `window.api` surface (preload.js)
 
 ```js
-ping(); // → "pong"
-windowMinimize();
-windowMaximize();
-windowClose();
+ping(); windowMinimize(); windowMaximize(); windowClose();
 
-// Settings
-getSettings(); // → settingsStore object
-saveSettings(data); // → { ok: true }
-testConnection({ serverUrl, apiKey }); // → { ok, count } | { ok: false, error }
+// Settings and environment
+getSettings();                          // → settingsStore
+saveSettings(data);                     // → { ok: true }
+pingServer({ serverUrl });              // → { ok }
+testConnection({ serverUrl, apiKey });  // → { ok, count } | { ok: false, error }
+checkOidcAvailable({ serverUrl });      // → { available }
+startOidcLogin({ serverUrl });          // → { ok, token } | { ok: false, error }
+checkCalibre();                         // → { found, path, downloadUrl }
+onCalibreStatus(cb);                    // "calibre-status" event at startup; returns unsubscribe
+checkKcc({ kccPath });                  // → { found, path, profiles }
 
 // Library
-getLibraries(); // → { ok, libraries } | { ok: false, error }
-getBooks({ libraryId }); // → { ok, books } | { ok: false, error }
+getLibraries();                         // → libraries[] | { error }
+getBooks({ libraryId });                // → { results } | { error }
+getPersonalized({ libraryId });         // → { ok, shelves } | { ok: false, error }
 
 // Kindle
-detectKindles(); // → [ deviceObject, ... ]
-sendToKindle({ itemIds, kindleDocumentsPath, device }); // → { results: [...] }
-listKindleBooks({ device }); // → { ok, files: [{ filename, asin }] }
+detectKindles();                        // → device[]
+sendToKindle({ itemIds, kindleDocumentsPath, device }); // → { results: [{ itemId, ok, title?, error? }] }
+listKindleBooks({ device });            // → { ok, files: [{ filename, asin }] }
 deleteKindleBook({ device, filename }); // → { ok } | { ok: false, error }
-onTransferProgress(callback); // registers listener for "transfer-progress" events; returns unsubscribe fn
-onKindleAsinResolved(callback); // registers listener for "kindle-asin-resolved" events (Windows MTP background resolution); returns unsubscribe fn
+onTransferProgress(cb);                 // "transfer-progress" events; returns unsubscribe
+onKindleAsinResolved(cb);               // "kindle-asin-resolved" events (Windows MTP); returns unsubscribe
 ```
 
 ## IPC Handlers (main.js)
 
-| Channel                | Type         | Notes                                                                                                                                                       |
-| ---------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ping`                 | handle       | returns `"pong"`                                                                                                                                            |
-| `get-settings`         | handle       | returns in-memory `settingsStore`                                                                                                                           |
-| `save-settings`        | handle       | merges + writes `settings.json`                                                                                                                             |
-| `test-connection`      | handle       | GET `/api/libraries` with Bearer token                                                                                                                      |
-| `get-libraries`        | handle       | GET `/api/libraries` — returns `{ ok, libraries }`                                                                                                          |
-| `get-books`            | handle       | GET `/api/libraries/:id/items` — returns `{ ok, books }`                                                                                                    |
-| `detect-kindles`       | handle       | Windows: Shell.Application COM; Linux: GVFS → kmtpd → jmtpfs                                                                                                |
-| `list-kindle-books`    | handle       | Lists books on connected Kindle; Windows MTP returns cached ASINs and kicks off background resolution                                                       |
-| `delete-kindle-book`   | handle       | Deletes a book from Kindle by filename; evicts ASIN cache on Windows MTP                                                                                    |
-| `send-to-kindle`       | handle       | downloads EPUB to tmp, converts, copies to Kindle; up to 3 books processed concurrently (steps 1–4), copy step serialised; emits `transfer-progress` events |
-| `transfer-progress`    | send (event) | main → renderer; payload `{ itemId, status, name?, error? }`                                                                                                |
-| `kindle-asin-resolved` | send (event) | main → renderer (Windows MTP only); payload `{ filename, asin }` as background resolution completes                                                         |
-| `window-minimize`      | on           | minimize focused window                                                                                                                                     |
-| `window-maximize`      | on           | toggle maximize on focused window                                                                                                                           |
-| `window-close`         | on           | close focused window                                                                                                                                        |
-
-### Transfer progress `status` values
-
-| Status             | Meaning                                                    |
-| ------------------ | ---------------------------------------------------------- |
-| `downloading`      | Fetching EPUB from ABS server                              |
-| `copying`          | Writing file to Kindle                                     |
-| `done`             | File confirmed on device                                   |
-| `error`            | Generic failure                                            |
-| `dolphin-blocking` | Non-KDE: file manager holds MTP device; user must close it |
+| Channel | Type | Notes |
+| --- | --- | --- |
+| `ping` | handle | returns `"pong"` |
+| `check-calibre` | handle | `detectCalibre()` — Windows install dirs, else `which ebook-convert` |
+| `check-kcc` | handle | `detectKcc(kccPath)` — custom path, else `kcc-c2e` / `kcc-c2e.py` on PATH |
+| `get-settings` / `save-settings` | handle | read / merge + write `settings.json` |
+| `ping-server` | handle | GET `/ping`, no auth |
+| `check-oidc-available` | handle | GET `/status`, checks `authMethods` for `openid` |
+| `test-connection` | handle | GET `/api/libraries` with Bearer token |
+| `start-oidc-login` | handle | OIDC window + code exchange (see Authentication) |
+| `get-libraries` | handle | GET `/api/libraries` |
+| `get-books` | handle | GET `/api/libraries/:id/items`, paged 100 at a time |
+| `get-personalized` | handle | GET `/api/libraries/:id/personalized?limit=20` |
+| `detect-kindles` | handle | Windows: Shell.Application COM; Linux: GVFS/USB → kmtpd → jmtpfs |
+| `list-kindle-books` | handle | Lists `.epub/.mobi/.azw3/.azw/.pdf` and reads ASINs; Windows MTP returns cached ASINs and resolves the rest in the background |
+| `delete-kindle-book` | handle | Deletes by filename; evicts the Windows ASIN cache entry |
+| `send-to-kindle` | handle | Transfer pipeline below; emits `transfer-progress` |
+| `transfer-progress` | event | `{ current, total, itemId, status, title?, error? }` |
+| `kindle-asin-resolved` | event | `{ filename, asin }` (Windows MTP) |
+| `calibre-status` | event | sent once after the window loads |
+| `window-minimize` / `window-maximize` / `window-close` | on | window controls |
 
 ## Kindle Detection
 
-Detection is platform-aware. On Windows, Shell.Application COM is used. On Linux, the 3-tier chain runs in priority order; first non-empty result wins:
+On Windows, Shell.Application COM is used. On Linux the chain runs in order; the first non-empty result wins:
 
-| Tier | Platform | Function                    | Works On                                               |
-| ---- | -------- | --------------------------- | ------------------------------------------------------ |
-| —    | Windows  | `findKindleMountsWindows()` | Windows — Shell.Application enumerates MTP devices     |
-| 1    | Linux    | `findKindleMounts()`        | GVFS FUSE (`/run/user/<uid>/gvfs/`) + USB mass storage |
-| 2    | Linux    | `findKmtpdDevices()`        | KDE — queries `org.kde.kiod6` D-Bus (kmtpd module)     |
-| 3    | Linux    | `findJmtpfsDevices()`       | Non-KDE Linux — mounts via `jmtpfs` FUSE               |
+| Tier | Function | Works on |
+| --- | --- | --- |
+| 1 | `findKindleMounts()` | GVFS FUSE (`/run/user/<uid>/gvfs/mtp:*`) and USB mass storage under `/media/$USER`, `/run/media/$USER`, `/mnt` (entry name contains "kindle") |
+| 2 | `findKmtpdDevices()` | KDE — `org.kde.kiod6` D-Bus (kmtpd) + `kioclient5` |
+| 3 | `findJmtpfsDevices()` | Any Linux with `jmtpfs` installed |
+
+macOS has no detection path.
 
 ### `findKmtpdDevices()` detail
 
-- D-Bus service: `org.kde.kiod6`, object paths `/modules/kmtpd/device0`, `/modules/kmtpd/device0/storage0`
+- D-Bus service `org.kde.kiod6`, object paths `/modules/kmtpd/device0`, `/modules/kmtpd/device0/storage0`
 - Reads `org.kde.kmtp.Device.friendlyName` and `org.kde.kmtp.Storage.description` via `dbus-send`
-- Builds `kioDocumentsUri = "mtp:/<friendlyName>/<storageName>/documents"`
-- Verifies `documents/` exists with `kioclient5 ls <kioDocumentsUri>`
+- Builds `kioDocumentsUri = "mtp:/<friendlyName>/<storageName>/documents"` and verifies it with `kioclient5 ls`
 - Returns `{ name, storageName, documentsPath, kioDocumentsUri, bookCount, via: "kmtpd" }`
 
 ### Device object shapes
@@ -140,89 +148,88 @@ Detection is platform-aware. On Windows, Shell.Application COM is used. On Linux
 { name, path, documentsPath, bookCount }   // built by buildDeviceEntry()
 ```
 
-**Windows note**: `documentsPath` is `null` for Windows MTP devices. All file ops go through PowerShell + `Shell.Application` COM. All user-supplied strings interpolated into PowerShell scripts must be escaped with `psEsc = (s) => s.replace(/'/g, "''")`.
+**Windows note**: `documentsPath` is `null` for Windows MTP devices. All file operations go through PowerShell + `Shell.Application` COM. Escape every user or device string interpolated into PowerShell with `psEsc = (s) => s.replace(/'/g, "''")`.
 
-## Transfer Pipeline — `send-to-kindle` handler
+## Transfer Pipeline — `send-to-kindle`
 
-Up to 3 books are processed concurrently through steps 1–4. Step 5 (copy) is always serialised — only one Kindle write runs at a time. Progress events are emitted per-book as each step completes.
+Up to 3 items run steps 1–4 concurrently; step 5 is serialised (one Kindle write at a time).
 
 ```
-Per book (up to 3 concurrent):
-1. absRequest items/:id          → fetch metadata (title, ASIN)
-2. GET /api/items/:id/ebook      → download EPUB to /tmp/abs2k_<itemId>.epub
-3. convertEpubToAzw3()           → ebook-convert epub → azw3 (--output-profile=kindle_pw3) [async — non-blocking]
-4. injectAsinIntoAzw3()          → overwrite EXTH type-113 in-place with real ASIN (null-padded)
-
-Serial copy gate (one at a time):
-5. copyToKindle()                → transfer .azw3 to Kindle documents folder
+1. absRequest items/:id                 → title, authors, ASIN, ebookFile, libraryFiles
+2. download                              → /tmp/abs2k_<itemId>.epub
+     pickComicEbookFile(item) finds a CBZ/CBR/CB7 → GET /api/items/:id/ebook/:ino
+     otherwise                                    → GET /api/items/:id/ebook (primary ebook)
+3. detectEbookFormat() + classifySpecialFormat()
+     null (EPUB / MOBI)  → convertEpubToAzw3() (--output-profile=kindle_pw3) → injectAsinIntoAzw3()
+     { kind: "comic" }   → convertComic(): KCC → .mobi (untouched) or Calibre comic → .azw3 (+ ASIN, non-fatal)
+     { kind: "pdf" }     → no conversion
+4. (ASIN injection happens inside step 3)
+5. copyToKindle()                        → documents/<safeTitle>.<azw3|mobi|pdf>
 ```
 
-- `convertEpubToAzw3` is **async** (wraps `execFile` in a Promise) — the main thread stays responsive during conversion
-- On Windows: the tmp file is renamed to `<safeTitle>.azw3` before `CopyHere` (Shell.Application always uses source filename), then renamed back for cleanup
-
-- Tmp files are named `abs2k_<itemId>.epub/.azw3` to avoid collisions between concurrent tasks
-- If the item has no ASIN in ABS metadata, conversion still proceeds but ASIN injection is skipped (warning logged)
-- Calibre (`ebook-convert`) must be installed; throws if not found
-- The AZW3 is what lands on the Kindle — never a raw EPUB
-- If a dolphin-blocking error occurs during copy, `abortCopies` is set and all pending copy-queue entries are skipped
-- See `.vscode/notes/azw3-asin-injection.md` for the in-place patch rationale
+- Tmp files are named `abs2k_<itemId>.*`; KCC output goes in a `abs2k_kcc_<itemId>_*` temp folder; all are removed on success and failure
+- EPUB/MOBI with no ASIN still convert; injection is skipped with a warning
+- A ZIP leaves the EPUB path only if it has no EPUB markers (`mimetype`, `container.xml`, `.opf`, `.(x)html`, `.ncx`) and contains images
+- On Windows the tmp file is renamed to the destination name before `CopyHere`, then renamed back for cleanup
+- A dolphin-blocking error sets `abortCopies`, so queued copies are skipped
+- See `.vscode/notes/azw3-asin-injection.md` for why the ASIN is patched in place
 
 ### Transfer progress `status` values
 
-| Status             | Meaning                                                    |
-| ------------------ | ---------------------------------------------------------- |
-| `downloading`      | Fetching metadata + EPUB from ABS server                   |
-| `converting`       | Running ebook-convert EPUB → AZW3                          |
-| `copying`          | Writing AZW3 to Kindle                                     |
-| `done`             | File confirmed transferred                                 |
-| `error`            | Generic failure                                            |
-| `dolphin-blocking` | Non-KDE: file manager holds MTP device; user must close it |
+| Status | Meaning |
+| --- | --- |
+| `downloading` | Fetching metadata and the file from ABS |
+| `converting` | Running Calibre or KCC (not sent for PDFs) |
+| `copying` | Writing to the Kindle |
+| `done` | Transferred |
+| `error` | Failure; `error` holds the message |
+| `dolphin-blocking` | Non-KDE Linux: a file manager holds the MTP device |
+| `calibre-missing` | `ebook-convert` not found |
 
 ## Linux Protocol Handler
 
 `registerLinuxProtocol()` in `src/main.js` writes two files on startup (Linux only):
 
-- `~/.local/share/applications/abs2kindle-url-handler.sh` — shell wrapper that forwards `abs2kindle://` URLs to the running app via a Unix socket (`/tmp/abs2kindle.sock`) using `socat`, `node net`, or `nc`
-- `~/.local/share/applications/abs2kindle.desktop` — registers `x-scheme-handler/abs2kindle` MIME type pointing at the wrapper
+- `~/.local/share/applications/abs2kindle-url-handler.sh` — forwards `abs2kindle://` URLs to the running app over `/tmp/abs2kindle.sock` using `socat`, `node net` or `nc`
+- `~/.local/share/applications/abs2kindle.desktop` — registers `x-scheme-handler/abs2kindle` pointing at the wrapper
 
-The `.desktop` `Exec` line always invokes the wrapper script — no dev/prod split needed since the wrapper is launch-method agnostic.
-
-> **Note**: The protocol handler exists as infrastructure for future features. It is not currently used for auth.
+The OIDC flow doesn't depend on it: the `abs2kindle://callback` redirect is intercepted inside the login window.
 
 ## UI Structure
 
 ```
-#titlebar        drag region, WM buttons (min/max/close)
+#titlebar            wordmark, window buttons (min/max/close)
 #sidebar
-  #nav-library   → shows #view-library
-  #nav-settings  → shows #view-settings
-  #devices-section  Kindle device list + refresh button
-    .device-entry       normal detected device
-    .device-busy        device held by file manager (non-KDE only)
+  #nav-home          → #view-home (ABS personalized shelves)
+  #nav-library       → #view-library (All Books grid)
+  #devices-section   detected Kindles (.device-entry → #view-kindle) + #refresh-devices
+  #nav-settings      → #view-settings (amber .has-warnings when Calibre is missing)
 #content
+  #view-home         #home-shelves (Continue Series, Recently Added, Discover, Read Again)
   #view-library
-    #library-toolbar   sticky toolbar (top of library view)
-      #search          text search
-      #sort-by         select: date added / title / author
-      #filter-by       select: all / has ASIN / missing ASIN
-    #book-grid
+    #library-toolbar #search, #sort-by (date added / title / author), #filter-by (all / has ASIN / missing ASIN)
+    #book-grid       .book-card with .asin-badge and .on-kindle-badge
+  #view-kindle       #kindle-book-list (cover, title, author, remove button)
   #view-settings
-    #settings-form
-      #input-url      server URL
-      #auth-apikey
-        #input-apikey
-        #btn-save / #btn-test / #test-result
-#bottombar       selection label + "Send to Kindle" button
+    #calibre-banner
+    #settings-form   #input-url (+ #url-saved-badge), auth pill toggle,
+                     #auth-apikey (#input-apikey, #btn-save, #btn-test),
+                     #auth-oidc (#btn-oidc-login),
+                     Comics: #select-comic-converter, #kcc-status, #select-kcc-profile,
+                             #input-kcc-path, #chk-comic-manga, #chk-comic-color
+#bottombar           #selection-label + #btn-send ("Send to Kindle")
+#transfer-overlay    per-book rows, overall progress bar, Done button
 ```
+
+Only the first `mediaType: "book"` library on the server is used.
 
 ## Key Conventions
 
-- Frameless window (`frame: false`); custom titlebar handles WM actions
-- `contextIsolation: true`, `nodeIntegration: false` — all Node access goes through preload
+- Frameless window (`frame: false`); the custom titlebar handles window actions
+- `contextIsolation: true`, `nodeIntegration: false` — all Node access goes through the preload bridge
 - `app.commandLine.appendSwitch("disable-gpu-vsync")` suppresses VSync log noise
-- `requestSingleInstanceLock()` enforced — second instance quits immediately; kill leftover `electron.exe` processes before re-launching on Windows
-- `http`/`https` used for outbound requests (not `electron.net`); `rejectUnauthorized: false` on `test-connection` to tolerate self-signed certs
-- **Never kill `kiod6`** — it owns the USB MTP interface on KDE; killing it drops the Kindle connection entirely
-- No udev rules required — `kioclient5` works within the existing KDE MTP session
-- **PowerShell escaping**: all user/device strings interpolated into PS scripts must go through `psEsc = (s) => s.replace(/'/g, "''")` (single-quote doubling for PS single-quoted strings)
-- **Library filtering**: `applyFilters()` in `app.js` is the single entry point for re-rendering the book grid — call it instead of dispatching synthetic `input` events on `#search`
+- `requestSingleInstanceLock()` — a second instance quits immediately; kill leftover `electron.exe` processes before relaunching on Windows
+- Outbound requests use Node `http`/`https` (not `electron.net`) with `rejectUnauthorized: false` to tolerate self-signed certificates
+- **Never kill `kiod6`** — it owns the USB MTP interface on KDE; killing it drops the Kindle connection
+- **Library filtering**: `applyFilters()` in `app.js` is the single entry point for re-rendering the book grid
+- **User-facing text**: plain and friendly, British spelling (colour, behaviour), button names exactly as in the UI; product name is always **ABS2Kindle**
