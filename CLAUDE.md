@@ -1,0 +1,116 @@
+# ABS2Kindle
+
+Electron desktop app (Linux and Windows) that sends ebooks, comics and PDFs from an Audiobookshelf (ABS) server to a Kindle plugged in over USB. Calibre converts books to AZW3, the app writes the book's real ASIN into the file, and the file is copied to the Kindle's `documents` folder over MTP or a mounted filesystem.
+
+Plain HTML/CSS/JS, no frontend framework, no bundler, no TypeScript. Runtime dependencies are Node built-ins only; `electron` and `electron-builder` are the only dev dependencies.
+
+## Rules
+
+- **No regressions in the EPUB/MOBI → AZW3 path.** In particular the ASIN patch in `injectAsinIntoAzw3()` (`src/lib/kindle-transfer.js`) was reverse-engineered to match Amazon's metadata lookup. Don't change its byte layout, the `--output-profile=kindle_pw3` flag or the output filename scheme without a reason and a passing regression test. Background: `.vscode/notes/azw3-asin-injection.md`.
+- New formats go beside the existing path, not through it. `classifySpecialFormat()` in `src/lib/comic.js` returns `null` for anything the EPUB/MOBI path already handles; keep that contract.
+- Docs and user-facing text use Australian (British) English: colour, licence (noun), optimise, behaviour. Code identifiers keep American spelling (`color`).
+- Update `README.md` when behaviour, setup or dependencies change.
+- `CHANGELOG.md` follows Keep a Changelog. Write entries for end users: what they see, never function, class or CSS names. On a release tag, add a `## [vX.Y.Z] — YYYY-MM-DD` block with Added / Fixed / Changed / Removed, and make the GitHub release body list every item from that block.
+- ABS2Kindle is not affiliated with or endorsed by Amazon or the Audiobookshelf project. Keep the notice in the README and the Flatpak metainfo, and never use Amazon, Kindle or Audiobookshelf logos in app icons or images.
+- The repo is public. Never commit server URLs, API keys or tokens. `scripts/test-transfer.js` reads `ABS_SERVER_URL`, `ABS_API_KEY` and `ABS_ITEM_ID` from the environment.
+
+## Commands
+
+```sh
+npm install
+npm start              # Linux, runs the NixOS system Electron: /run/current-system/sw/bin/electron
+npm run start:windows  # electron . (uses the npm Electron)
+npm test               # node --test "test/*.test.js"
+npm run build:linux    # AppImage, deb, rpm, pacman into dist/
+npm run build:win      # NSIS installer
+```
+
+On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
+
+`npm test` runs unit tests plus an end-to-end regression test that loads the real `send-to-kindle` handler with Electron, ABS and the Kindle copy mocked. The regression test needs Calibre's `ebook-convert` on `PATH` (skipped without it) and compares this branch against `main` via `git archive`; set `ABS2K_BASELINE_REF` to compare against another ref. The CB7 case also needs `7z`. CI does not run tests, so run them locally before a PR.
+
+## Layout
+
+| Path | What it does |
+| --- | --- |
+| `src/main.js` | Main process: window, every IPC handler, Calibre detection, OIDC sign-in, the send pipeline, Kindle book listing and deletion, Windows ASIN cache, Linux protocol handler |
+| `src/preload.js` | `contextBridge` exposes `window.api` to the renderer. Every new IPC channel needs an entry here |
+| `src/lib/settings.js` | `settingsStore` (one shared object), `loadSettings()`, `saveSettings()` (merge then write) |
+| `src/lib/abs-client.js` | `absRequest()` (GET `/api/<endpoint>` with Bearer token, JSON) and `downloadFile()` |
+| `src/lib/kindle-detect.js` | Finds Kindles: GVFS/USB mounts, KDE kmtpd over D-Bus, jmtpfs, Windows Shell.Application |
+| `src/lib/kindle-transfer.js` | Format sniffing, `ebook-convert`, ASIN read/write in EXTH 113, `copyToKindle()` for each device type |
+| `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
+| `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
+| `test/` | `comic.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
+| `build/flatpak/` | Flatpak manifest, `.desktop` file, metainfo. Not usable yet (no icon; Calibre isn't reachable from the sandbox) |
+| `.github/workflows/` | `build.yml` (AppImage + Windows on push to main and PRs), `release.yml` (on `vX.Y` / `vX.Y.Z` tags), `cleanup-storage.yml` |
+
+## Settings
+
+Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS2Kindle`). Keys in use:
+
+- `serverUrl`, `apiKey`, `authMethod` (`"apikey"` or `"oidc"`)
+- `comicConverter` (`auto` | `calibre` | `kcc`), `kccPath`, `kccProfile` (a key of `KCC_PROFILES`), `comicManga`, `comicColor`
+
+`kindle-asin-cache.json` in the same folder maps a filename on a Windows MTP Kindle to its ASIN, because Windows MTP can't read files in place.
+
+## Authentication
+
+- **API key:** the user pastes an ABS API key; every request sends `Authorization: Bearer <apiKey>`.
+- **OIDC / SSO:** `start-oidc-login` opens a modal window on an isolated session partition, runs ABS's `/auth/openid` flow with PKCE (S256), catches the redirect to `abs2kindle://callback` with `will-navigate` / `will-redirect`, and exchanges the code at `/auth/openid/callback`. The renderer saves the returned token as `apiKey`. The option only shows when ABS's public `/status` lists `openid`.
+- Cover images load from `/api/items/<id>/cover?token=<apiKey>` in the renderer.
+- All requests use `rejectUnauthorized: false` so self-signed ABS servers work.
+
+`registerLinuxProtocol()` writes a `.desktop` file and wrapper script for `abs2kindle://` URLs that forward to a Unix socket, but nothing listens on that socket yet. Sign-in doesn't depend on it.
+
+## Send pipeline (`send-to-kindle`)
+
+Up to 3 books are processed at once; the copy to the Kindle is serialised because MTP handles one operation at a time.
+
+1. `items/<id>`: title, author, ASIN.
+2. Download the primary ebook to `os.tmpdir()/abs2k_<itemId>.epub`. If the item has a CBZ/CBR/CB7 (`pickComicEbookFile`), download that file instead, even when ABS made an EPUB the primary.
+3. Sniff the real format by magic bytes (`detectEbookFormat`, then `classifySpecialFormat`):
+   - **EPUB / MOBI:** `ebook-convert` to AZW3 (`--output-profile=kindle_pw3`), then write the ASIN into EXTH 113. No ASIN in ABS: skip the patch and log a warning.
+   - **Comic:** KCC (`kcc-c2e`, MOBI, never modified) or Calibre (AZW3, ASIN patched; a failed patch is not fatal), following `comicConverter`. `auto` falls back to Calibre when KCC is missing or fails.
+   - **PDF:** sent unchanged.
+   - Anything else: error.
+4. Copy to the Kindle as `<title with <>:"/\|?* replaced by _, max 80 chars>.<ext>`.
+
+Progress goes to the renderer as `transfer-progress` events `{ current, total, itemId, status, title?, error? }`. `status` is `downloading`, `converting`, `copying`, `done`, `error`, `calibre-missing` or `dolphin-blocking`. A `dolphin-blocking` failure aborts the copies still queued.
+
+## Kindle devices
+
+`detect-kindles` returns the first non-empty result of:
+
+| Platform | Method | Device object |
+| --- | --- | --- |
+| Windows | PowerShell + `Shell.Application` COM | `{ name, deviceName, storageName, isMtpWindows: true, documentsPath: null, bookCount }` |
+| Linux 1 | GVFS FUSE under `/run/user/<uid>/gvfs/`, or USB mass storage | `{ name, path, documentsPath, bookCount }` |
+| Linux 2 | KDE kmtpd over D-Bus (`org.kde.kiod6`), files via `kioclient5` | `{ name, storageName, documentsPath, kioDocumentsUri, bookCount, via: "kmtpd" }` |
+| Linux 3 | `jmtpfs` FUSE mount, if installed | as Linux 1 |
+
+- Never kill `kiod6`: it owns the USB MTP connection on KDE.
+- kmtpd handles one operation at a time; run `kioclient5` calls one after another.
+- Windows: every string put into a PowerShell script must escape single quotes (`s.replace(/'/g, "''")`). Windows MTP can't read files in place, so ASINs are cached after each send and resolved in the background (`kindle-asin-resolved` events).
+- `delete-kindle-book` rejects filenames containing `/`, `\` or `..`. Keep that check.
+- Some older code builds shell strings for `execSync` (`kioclient5`, `which`). For new code, use `execFile` / `spawn` with an argument array.
+
+## Renderer
+
+- `contextIsolation: true`, `nodeIntegration: false`; the renderer only reaches Node through `window.api`.
+- Frameless window: `#titlebar` holds the wordmark and the minimise / maximise / close buttons.
+- Views: Home (ABS personalised shelves), Library (grid with search, sort, filter), Kindle (books on a device), Settings. `showView(name)` switches them.
+- `applyFilters()` is the one way to re-render the library grid; call it rather than firing synthetic `input` events.
+- External links open in the system browser through `setWindowOpenHandler`.
+- Single-instance lock: a second launch quits. On Windows, kill leftover `electron.exe` processes before relaunching during development.
+
+## Design
+
+The look is part of the brand; match it rather than inventing new styles.
+
+- Colours are CSS variables in `style.css` `:root`: `--bg #0d0d0e`, `--surface #1c1c20`, `--surface2 #26262c`, `--border #38383f`, `--accent #f0b040`, `--text #f0f0f5`, `--text2 #a0a0bc`, `--text3 #606075`. The amber accent is the only brand colour; text on it is black.
+- Type: `system-ui` at 13px base; sizes 10–16px.
+- Icons: Feather (24px grid, 2px stroke, round caps, `currentColor`) in the `index.html` sprite, used with `<svg class="icon"><use href="#icon-name"></use></svg>`. Add new icons from Feather or Lucide in the same style. No emoji.
+- Radii 6px (controls), 8px (cards), 12px (dialogs); transitions 0.15s, slides about 0.22s.
+- Wordmark: `ABS<span class="dim">2</span>Kindle`, bold, accent colour, the 2 in `--text3`.
