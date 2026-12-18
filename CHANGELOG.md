@@ -9,17 +9,6 @@ Versions correspond to git tags.
 
 ## [Unreleased]
 
-### Added
-- ABS2Kindle can now update itself. The Windows installer and the Linux AppImage download new versions in the background, and the update installs when you click **Restart to Update** or the next time you start the app
-- New Updates tab in Settings: see your version, check for updates now, or turn off the automatic check
-- The .deb, .rpm and pacman packages tell you when a new version is out and link to the download
-- The Comics tab tells you when Kindle Comic Converter (KCC) isn't installed and links to its install guide. If comics are set to use KCC only, Settings shows a warning, because sending a comic would fail
-
-### Changed
-- The Windows installer is now `ABS2Kindle-win-Setup.exe`. It installs for your user only, without administrator rights. If you have 0.2.5 or earlier, uninstall it first, then run the new installer; your settings are kept
-- The AppImage is now named `ABS2Kindle.AppImage`
-- Settings is split into Server, Comics and Updates tabs instead of one long page
-
 ---
 
 ## [v0.2.5] — 2026-12-18
@@ -28,12 +17,19 @@ Versions correspond to git tags.
 - ABS2Kindle has its own app icon: an amber book pulled from a shelf. It shows in your taskbar, app menu and the Windows installer instead of the generic Electron icon
 - Send comics to your Kindle: CBZ, CBR and CB7 files are now converted into Kindle books automatically
 - If Kindle Comic Converter is installed, it can be used for sharper, full-screen comic pages. If it fails, the app falls back to Calibre so the comic still gets sent
-- New Comics section in Settings: choose the converter, your Kindle model, right-to-left reading for manga, and whether to keep colour
+- New Comics tab in Settings: choose the converter, your Kindle model, right-to-left reading for manga, and whether to keep colour
+- The Comics tab tells you when Kindle Comic Converter (KCC) isn't installed and links to its install guide. If comics are set to use KCC only, Settings shows a warning, because sending a comic would fail
 - When a book folder has both a comic and an EPUB, the comic is the one sent
 - PDFs can now be sent to your Kindle as they are
+- ABS2Kindle can now update itself. The Windows installer and the Linux AppImage download new versions in the background, and the update installs when you click **Restart to Update** or the next time you start the app
+- New Updates tab in Settings: see your version, check for updates now, or turn off the automatic check
+- The .deb, .rpm and pacman packages tell you when a new version is out and link to the download
 - The README has been rewritten with screenshots, a settings guide and troubleshooting tips
 
 ### Changed
+- The Windows installer is now `ABS2Kindle-win-Setup.exe`. It installs for your user only, without administrator rights. Run it over an older version: it removes the old install for you and keeps your settings
+- The AppImage is now named `ABS2Kindle.AppImage`
+- Settings is split into Server, Comics and Updates tabs instead of one long page
 - While a book is being prepared, the progress now reads "Converting for Kindle…", since not every book is turned into AZW3 any more
 
 ### Fixed

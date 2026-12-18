@@ -39,7 +39,21 @@ function loadVelopack() {
 function runVelopackStartup(velopack = loadVelopack()) {
   if (!velopack) return;
   try {
-    velopack.VelopackApp.build().run();
+    velopack.VelopackApp.build()
+      // Windows only: replace an install made by the old (0.2.5 and
+      // earlier) installer, keeping settings.
+      .onAfterInstallFastCallback(() => {
+        const { removeOldWindowsInstall } = require("./legacy-install");
+        const lines = removeOldWindowsInstall();
+        // Kept for troubleshooting: %TEMP%\abs2kindle-upgrade.log
+        try {
+          require("fs").appendFileSync(
+            require("path").join(require("os").tmpdir(), "abs2kindle-upgrade.log"),
+            lines.map((l) => `${new Date().toISOString()} ${l}\n`).join(""),
+          );
+        } catch (_) {}
+      })
+      .run();
   } catch (e) {
     console.warn("updater: Velopack start-up failed:", e.message);
   }

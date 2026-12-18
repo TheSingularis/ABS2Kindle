@@ -1,0 +1,100 @@
+name: Windows upgrade test
+
+# Installs the last release made with the old (NSIS) installer, opens it,
+# then runs this branch's Velopack installer and checks that the old install
+# is gone, settings are kept and the shortcuts start the new install.
+
+on:
+  pull_request:
+    paths:
+      - 'src/lib/legacy-install.js'
+      - 'src/lib/updater.js'
+      - 'package.json'
+      - '.github/workflows/upgrade-test.yml'
+  workflow_dispatch:
+
+env:
+    VPK_VERSION: 1.2.161
+    OLD_INSTALLER: https://github.com/TheSingularis/ABS2Kindle/releases/download/v0.2.4/ABS2Kindle.Setup.0.2.4.exe
+
+jobs:
+    upgrade:
+        runs-on: windows-latest
+
+        env:
+            FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+
+            - uses: actions/setup-dotnet@v4
+              with:
+                  dotnet-version: 8.0.x
+
+            - name: Install vpk
+              run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
+
+            - name: Build and pack this branch
+              shell: bash
+              run: |
+                  npm ci
+                  npx electron-builder --win dir --publish never
+                  vpk pack --packId ABS2Kindle --packVersion "$(node -p "require('./package.json').version")" \
+                    --packTitle ABS2Kindle --packAuthors TheSingularis --packDir dist/win-unpacked \
+                    --mainExe ABS2Kindle.exe --icon build/icon.ico --runtime win-x64 --channel win \
+                    --delta None --outputDir releases
+
+            - name: Install the old version, add settings, open it
+              shell: pwsh
+              run: |
+                  Invoke-WebRequest $env:OLD_INSTALLER -OutFile old-setup.exe
+                  Start-Process -Wait .\old-setup.exe -ArgumentList '/S'
+                  $old = "$env:LOCALAPPDATA\Programs\abs2kindle\ABS2Kindle.exe"
+                  if (-not (Test-Path $old)) { throw "old install not found at $old" }
+                  New-Item -ItemType Directory -Force "$env:APPDATA\ABS2Kindle" | Out-Null
+                  '{"serverUrl":"http://upgrade-marker.invalid"}' | Set-Content "$env:APPDATA\ABS2Kindle\settings.json"
+                  Start-Process $old
+                  Start-Sleep 8
+                  Get-Process ABS2Kindle | Select-Object Id, Path | Format-Table -AutoSize
+
+            - name: Install the new version over it
+              shell: pwsh
+              run: |
+                  $setup = Get-ChildItem releases\*-Setup.exe | Select-Object -First 1
+                  Start-Process -Wait $setup.FullName -ArgumentList '--silent'
+                  Start-Sleep 3
+
+            - name: Check the result
+              shell: pwsh
+              run: |
+                  $fail = @()
+                  $oldDir = "$env:LOCALAPPDATA\Programs\abs2kindle"
+                  $newExe = "$env:LOCALAPPDATA\ABS2Kindle\current\ABS2Kindle.exe"
+                  if (Test-Path "$oldDir\ABS2Kindle.exe") { $fail += "old app still installed" }
+                  if (Test-Path $oldDir) { $fail += "old folder still there" }
+                  $entries = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+                    Where-Object { $_.DisplayName -like 'ABS2Kindle*' })
+                  $entries | Select-Object DisplayName, DisplayVersion, UninstallString | Format-List
+                  if (@($entries | Where-Object { $_.UninstallString -like '*Uninstall ABS2Kindle.exe*' }).Count) { $fail += "old Apps entry still there" }
+                  if (@($entries).Count -ne 1) { $fail += "expected one Apps entry, found $(@($entries).Count)" }
+                  if (-not (Test-Path $newExe)) { $fail += "new app not installed" }
+                  if (@(Get-Process | Where-Object { $_.Path -like "$oldDir\*" }).Count) { $fail += "old app still running" }
+                  $settings = Get-Content "$env:APPDATA\ABS2Kindle\settings.json" -Raw
+                  if ($settings -notmatch 'upgrade-marker') { $fail += "settings lost" }
+                  $shell = New-Object -ComObject WScript.Shell
+                  foreach ($lnk in @("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\ABS2Kindle.lnk", "$([Environment]::GetFolderPath('Desktop'))\ABS2Kindle.lnk")) {
+                    if (-not (Test-Path $lnk)) { $fail += "missing shortcut $lnk"; continue }
+                    $target = $shell.CreateShortcut($lnk).TargetPath
+                    Write-Host "$lnk -> $target"
+                    if ($target -notlike "$env:LOCALAPPDATA\ABS2Kindle\*") { $fail += "shortcut $lnk points to $target" }
+                  }
+                  Write-Host "--- abs2kindle-upgrade.log"
+                  Get-Content "$env:TEMP\abs2kindle-upgrade.log" -ErrorAction SilentlyContinue
+                  Write-Host "--- Velopack logs"
+                  Get-ChildItem "$env:LOCALAPPDATA\velopack\*.log" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_ -Tail 40 }
+                  if ($fail.Count) { $fail | ForEach-Object { Write-Host "FAIL: $_" }; exit 1 }
+                  Write-Host "Upgrade OK"

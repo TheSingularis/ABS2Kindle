@@ -41,13 +41,14 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/kindle-detect.js` | Finds Kindles: GVFS/USB mounts, KDE kmtpd over D-Bus, jmtpfs, Windows Shell.Application |
 | `src/lib/kindle-transfer.js` | Format sniffing, `ebook-convert`, ASIN read/write in EXTH 113, `copyToKindle()` for each device type |
 | `src/lib/updater.js` | Updates: `runVelopackStartup()` (first line of `main.js`) and `createUpdater()` |
+| `src/lib/legacy-install.js` | `removeOldWindowsInstall()`: Velopack's after-install hook runs the old NSIS uninstaller, so the new installer replaces an old install |
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
-| `test/` | `comic.test.js`, `auth.test.js` and `updater.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `test/` | `comic.test.js`, `auth.test.js`, `updater.test.js` and `legacy-install.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
 | `build/flatpak/` | Flatpak manifest, `.desktop` file, metainfo, icon. Not usable yet: Calibre isn't reachable from the sandbox |
-| `.github/workflows/` | `build.yml` (Velopack AppImage + Windows Setup.exe on push to main and PRs), `release.yml` (on `vX.Y` / `vX.Y.Z` tags), `cleanup-storage.yml` |
+| `.github/workflows/` | `build.yml` (Velopack AppImage + Windows Setup.exe on push to main and PRs), `upgrade-test.yml` (old Windows install → new installer), `release.yml` (on `vX.Y` / `vX.Y.Z` tags), `cleanup-storage.yml` |
 
 ## Settings
 
@@ -99,6 +100,7 @@ Releases ship two kinds of package:
 - `runVelopackStartup()` must stay the first statement in `main.js`: the installer and updater start the app with hook arguments and expect it to exit.
 - Keep `VPK_VERSION` in both workflows equal to the `velopack` version in `package.json` (pinned exactly).
 - Never change the pack id: installed copies use it to find updates.
+- On Windows, Velopack's after-install hook (30 s limit, after it makes its shortcuts) calls `removeOldWindowsInstall()`: it finds the old NSIS entry in HKCU's Uninstall key (`Uninstall ABS2Kindle.exe`), closes the old app, and runs a copy of that uninstaller started directly from the hook with `/S /KEEP_APP_DATA /currentuser --keep-shortcuts --updated _?=<dir>`. The direct parent matters: the NSIS uninstaller otherwise kills every `ABS2Kindle.exe`, the hook included. It logs to `%TEMP%\abs2kindle-upgrade.log`. `upgrade-test.yml` installs v0.2.4 on a Windows runner and checks the upgrade.
 - `ABS2KINDLE_UPDATE_SOURCE` points a packaged build at a local folder or URL of `vpk pack` output, for testing updates.
 
 ## Kindle devices
