@@ -130,7 +130,7 @@ jobs:
                   path: |
                       dist/*.deb
                       dist/*.rpm
-                      dist/*.pkg.tar.zst
+                      dist/*.pacman
                       releases/*
                   if-no-files-found: error
                   retention-days: 7

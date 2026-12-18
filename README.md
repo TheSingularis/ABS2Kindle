@@ -54,8 +54,9 @@ Download the latest version from the [Releases page](https://github.com/TheSingu
 | Any Linux | `ABS2Kindle.AppImage` | `chmod +x ABS2Kindle.AppImage`, then run it |
 | Debian / Ubuntu | `abs2kindle_<version>_amd64.deb` | `sudo apt install ./abs2kindle_*_amd64.deb` |
 | Fedora / openSUSE | `abs2kindle-<version>.x86_64.rpm` | `sudo dnf install ./abs2kindle-*.x86_64.rpm` |
+| Arch / Manjaro | `abs2kindle-<version>.pacman` | `sudo pacman -U ./abs2kindle-*.pacman` |
 
-On Arch, use the AppImage, or [build a pacman package](#building-from-source) yourself. ABS2Kindle isn't in the AUR or on Flathub yet.
+ABS2Kindle isn't in the AUR or on Flathub yet.
 
 You also need Calibre installed; see [Requirements](#requirements).
 
