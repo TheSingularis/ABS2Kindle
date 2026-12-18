@@ -13,7 +13,9 @@ jobs:
         strategy:
             matrix:
                 include:
-                    - os: ubuntu-latest
+                    # Pinned: ubuntu-latest moved to 26.04, whose rpm 6 fails
+                    # electron-builder 24's rpm packaging (fpm 1.9). 24.04 has rpm 4.18.
+                    - os: ubuntu-24.04
                       args: --linux
                     - os: windows-latest
                       args: --win
