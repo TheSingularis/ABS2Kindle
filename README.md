@@ -1,4 +1,5 @@
 <p align="center">
+  <img src="docs/images/icon.png" alt="" width="96"><br>
   <img src="docs/images/wordmark.svg" alt="ABS2Kindle" width="360">
 </p>
 

@@ -40,6 +40,13 @@
   </provides>
 
   <releases>
+    <release version="0.2.5" date="2026-12-18">
+      <description>
+        <p>Comics (CBZ, CBR, CB7) and PDFs can now be sent to your Kindle, with
+        optional Kindle Comic Converter support. SSO sign-in now stays signed in,
+        and ABS2Kindle has its own app icon.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-03-14">
       <description>
         <p>Initial release featuring transfer progress overlay, concurrent transfers,
