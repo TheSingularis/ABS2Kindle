@@ -276,6 +276,36 @@
                                 </div>
                             </div>
 
+                            <!-- Comics -->
+                            <h2 class="settings-section-heading">Comics</h2>
+                            <p class="settings-hint">CBZ, CBR and CB7 comics are converted for your Kindle with Calibre. If Kindle Comic Converter (KCC) is installed, it can be used instead for sharper, full-screen pages. PDFs are sent as they are.</p>
+
+                            <label>Comic converter
+                                <select id="select-comic-converter" class="settings-select">
+                                    <option value="auto">Automatic — KCC if installed, otherwise Calibre</option>
+                                    <option value="calibre">Calibre</option>
+                                    <option value="kcc">Kindle Comic Converter only</option>
+                                </select>
+                            </label>
+                            <span id="kcc-status" class="settings-hint"></span>
+
+                            <label>Kindle model (used by KCC)
+                                <select id="select-kcc-profile" class="settings-select"></select>
+                            </label>
+
+                            <label>KCC command path (optional)
+                                <input type="text" id="input-kcc-path" placeholder="Leave empty to look for kcc-c2e automatically" />
+                            </label>
+
+                            <label class="checkbox-row">
+                                <input type="checkbox" id="chk-comic-manga" />
+                                <span>Read comics right to left (manga)</span>
+                            </label>
+                            <label class="checkbox-row">
+                                <input type="checkbox" id="chk-comic-color" />
+                                <span>Keep colour (for colour Kindles)</span>
+                            </label>
+
                         </div>
                     </div>
 

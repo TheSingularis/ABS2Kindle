@@ -349,6 +349,7 @@ function copyToKindleWindows(srcPath, deviceName, storageName, filename) {
 module.exports = {
   DOLPHIN_BLOCKING_ERROR,
   CALIBRE_NOT_FOUND_ERROR,
+  resolveEbookConvert,
   detectEbookFormat,
   convertEpubToAzw3,
   injectAsinIntoAzw3,

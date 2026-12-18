@@ -8,6 +8,8 @@ Send ebooks from your [Audiobookshelf](https://www.audiobookshelf.org/) library 
 - Browse your ABS library and select books to send — search, sort (title / author / date added), and filter (all / has ASIN / missing ASIN)
 - Auto-detects connected Kindle devices on **Windows** (MTP via Shell.Application), **KDE**, **GNOME**, and other Linux desktops
 - Converts EPUB → AZW3 via Calibre ebook-convert before transfer
+- **Comics** — CBZ, CBR and CB7 files are converted for the Kindle with Calibre, or with [Kindle Comic Converter](https://github.com/ciromattia/kcc) (KCC) when it's installed. If a book folder has both a comic and an EPUB, the comic is sent
+- **PDFs** are sent to the Kindle as they are
 - Injects the book's ASIN into the AZW3 so it matches your Kindle library
 - Transfers the AZW3 directly to the Kindle's documents folder
 - **Windows**: ASIN-to-cover matching is cached locally and resolved in the background — covers appear automatically after transfer
@@ -63,6 +65,16 @@ ABS2Kindle tries three detection methods in order, automatically:
 | Fedora | `sudo dnf install jmtpfs` |
 | NixOS | Add `jmtpfs` to `environment.systemPackages` in `configuration.nix`, then `sudo nixos-rebuild switch` |
 
+### Comics (optional: Kindle Comic Converter)
+
+Comics work out of the box with Calibre. For sharper, full-screen pages with Kindle panel view, install Kindle Comic Converter's command-line tool, `kcc-c2e`:
+
+- Put `kcc-c2e` on your `PATH`, or enter its location under **Settings → Comics → KCC command path** (a `kcc-c2e.py` path is run with Python)
+- KCC needs Amazon's `kindlegen` to make Kindle files. On Windows and macOS it is found automatically once [Kindle Previewer](https://kdp.amazon.com/en_US/help/topic/G202131170) is installed. On Linux, follow [KCC's kindlegen instructions](https://github.com/ciromattia/kcc/wiki/Installation#kindlegen)
+- KCC also needs `7z` to open CBZ/CBR/CB7 files
+
+In **Settings → Comics** you can choose the converter (*Automatic* uses KCC when it's found and falls back to Calibre if KCC fails), pick your Kindle model for KCC, turn on right-to-left reading for manga, and keep colour for colour Kindles.
+
 ## Setup
 
 1. Clone the repo and install JS dependencies:
@@ -98,7 +110,7 @@ ABS2Kindle tries three detection methods in order, automatically:
 
 ## Transfer Pipeline
 
-When you send a book, ABS2Kindle runs these steps automatically:
+When you send a book, ABS2Kindle runs these steps automatically (comics and PDFs are covered below):
 
 1. **Fetch metadata** — retrieves title and ASIN from the ABS server
 2. **Download EPUB** — downloads the ebook from ABS to a temp file
@@ -107,6 +119,13 @@ When you send a book, ABS2Kindle runs these steps automatically:
 5. **Copy to Kindle** — transfers the AZW3 to the Kindle's documents folder
 
 Progress for each step is shown in the UI next to the book.
+
+**Comics** follow the same steps, with two differences:
+
+- If the item has a CBZ/CBR/CB7 file, that file is downloaded even when ABS has an EPUB set as the primary ebook
+- Conversion uses Calibre's comic converter (AZW3, ASIN injected as above) or KCC (MOBI, sent unchanged — KCC's files must not be modified)
+
+**PDFs** are downloaded and copied to the Kindle unchanged.
 
 ## Troubleshooting
 

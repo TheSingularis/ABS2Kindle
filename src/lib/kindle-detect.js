@@ -16,7 +16,7 @@ function buildDeviceEntry(mountPath, rawName, documentsPath) {
     bookCount = fs
       .readdirSync(documentsPath)
       .filter((f) =>
-        [".epub", ".mobi", ".azw3", ".azw"].some((ext) => f.endsWith(ext)),
+        [".epub", ".mobi", ".azw3", ".azw", ".pdf"].some((ext) => f.endsWith(ext)),
       ).length;
   } catch (_) {}
 
@@ -163,7 +163,7 @@ function findKmtpdDevices() {
           encoding: "utf8",
           timeout: 5000,
         });
-        bookCount = (lsOut.match(/\.(epub|mobi|azw3|azw)\n/gi) || []).length;
+        bookCount = (lsOut.match(/\.(epub|mobi|azw3|azw|pdf)\n/gi) || []).length;
       } catch (_) {}
 
       found.push({
@@ -196,7 +196,7 @@ function findKindleMountsWindows() {
                 $bookCount = 0
                 foreach ($f in $docFolder.Items()) {
                   $n = $f.Name
-                  if ($n -like '*.epub' -or $n -like '*.mobi' -or $n -like '*.azw3' -or $n -like '*.azw') {
+                  if ($n -like '*.epub' -or $n -like '*.mobi' -or $n -like '*.azw3' -or $n -like '*.azw' -or $n -like '*.pdf') {
                     $bookCount++
                   }
                 }
