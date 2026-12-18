@@ -32,7 +32,7 @@ process.stdout.write(`${block}
 ### Install
 - **Windows:** run \`ABS2Kindle-win-Setup.exe\`. It replaces an older version and keeps your settings, and from then on ABS2Kindle updates itself.
 - **Any Linux:** \`ABS2Kindle.AppImage\` (\`chmod +x\`, then run it). It updates itself too.
-- **Debian / Ubuntu, Fedora / openSUSE, Arch:** the \`.deb\`, \`.rpm\` and \`.pkg.tar.zst\` packages. They tell you when a new version is out, but don't update themselves.
+- **Debian / Ubuntu, Fedora / openSUSE, Arch:** the \`.deb\`, \`.rpm\` and \`.pacman\` packages. They tell you when a new version is out, but don't update themselves.
 
 You also need [Calibre](https://calibre-ebook.com/download). ABS2Kindle is not affiliated with or endorsed by Amazon or the Audiobookshelf project.
 `);
