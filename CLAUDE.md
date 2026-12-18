@@ -45,6 +45,7 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
 | `test/` | `comic.test.js`, `auth.test.js`, `updater.test.js` and `legacy-install.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `scripts/release-notes.js` | Release body for a tag: its CHANGELOG block plus install notes. `release.yml` uses it and names the release `ABS2Kindle vX.Y.Z (Patch release)` |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
 | `build/flatpak/` | Flatpak manifest, `.desktop` file, metainfo, icon. Not usable yet: Calibre isn't reachable from the sandbox |

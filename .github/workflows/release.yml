@@ -143,17 +143,33 @@ jobs:
             contents: write
 
         steps:
+            - uses: actions/checkout@v4
+
             - name: Download all artifacts
               uses: actions/download-artifact@v4
               with:
                   path: dist
                   merge-multiple: true
 
+            # The body lists every item from the tag's CHANGELOG block. Falls
+            # back to a pointer at the changelog if the block is missing.
+            - name: Release notes and name
+              id: notes
+              shell: bash
+              run: |
+                  TAG="${{ github.ref_name }}"
+                  node scripts/release-notes.js "$TAG" > release-notes.md ||
+                    echo "See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)." > release-notes.md
+                  if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+$ ]]; then KIND="Major release"; else KIND="Patch release"; fi
+                  echo "name=ABS2Kindle $TAG ($KIND)" >> "$GITHUB_OUTPUT"
+
+            # Also updates a release that already exists for the tag, such as
+            # one made on the Releases page.
             - name: Create GitHub Release
               uses: softprops/action-gh-release@v2
               with:
                   files: dist/**
-                  generate_release_notes: true
+                  body_path: release-notes.md
                   prerelease: false
                   make_latest: true
-                  name: "ABS2Kindle ${{ github.ref_name }}"
+                  name: ${{ steps.notes.outputs.name }}
