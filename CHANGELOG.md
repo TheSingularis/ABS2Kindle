@@ -9,6 +9,10 @@ Versions correspond to git tags.
 
 ## [Unreleased]
 
+---
+
+## [v0.2.5] — 2026-12-18
+
 ### Added
 - ABS2Kindle has its own app icon: an amber book pulled from a shelf. It shows in your taskbar, app menu and the Windows installer instead of the generic Electron icon
 - Send comics to your Kindle: CBZ, CBR and CB7 files are now converted into Kindle books automatically
@@ -123,7 +127,8 @@ Versions correspond to git tags.
 
 ---
 
-[Unreleased]: https://github.com/TheSingularis/ABS2Kindle/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/TheSingularis/ABS2Kindle/compare/v0.2.5...HEAD
+[v0.2.5]: https://github.com/TheSingularis/ABS2Kindle/releases/tag/v0.2.5
 [v0.2.4]: https://github.com/TheSingularis/ABS2Kindle/releases/tag/v0.2.4
 [v0.2.3]: https://github.com/TheSingularis/ABS2Kindle/releases/tag/v0.2.3
 [v0.2.2]: https://github.com/TheSingularis/ABS2Kindle/releases/tag/v0.2.2

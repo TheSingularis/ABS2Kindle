@@ -36,12 +36,13 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/main.js` | Main process: window, every IPC handler, Calibre detection, OIDC sign-in, the send pipeline, Kindle book listing and deletion, Windows ASIN cache, Linux protocol handler |
 | `src/preload.js` | `contextBridge` exposes `window.api` to the renderer. Every new IPC channel needs an entry here |
 | `src/lib/settings.js` | `settingsStore` (one shared object), `loadSettings()`, `saveSettings()` (merge then write) |
+| `src/lib/auth.js` | `createAuth()`: picks the token for each ABS call (`withToken`), renews SSO access tokens and retries once on 401 |
 | `src/lib/abs-client.js` | `absRequest()` (GET `/api/<endpoint>` with Bearer token, JSON) and `downloadFile()` |
 | `src/lib/kindle-detect.js` | Finds Kindles: GVFS/USB mounts, KDE kmtpd over D-Bus, jmtpfs, Windows Shell.Application |
 | `src/lib/kindle-transfer.js` | Format sniffing, `ebook-convert`, ASIN read/write in EXTH 113, `copyToKindle()` for each device type |
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
-| `test/` | `comic.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `test/` | `comic.test.js` and `auth.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
 | `build/flatpak/` | Flatpak manifest, `.desktop` file, metainfo, icon. Not usable yet: Calibre isn't reachable from the sandbox |
@@ -52,15 +53,19 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS2Kindle`). Keys in use:
 
 - `serverUrl`, `apiKey`, `authMethod` (`"apikey"` or `"oidc"`)
+- `accessToken`, `refreshToken`: the SSO session (ABS 2.26+). `get-settings` never returns `refreshToken`; it adds `authToken`, the token to use in cover URLs
 - `comicConverter` (`auto` | `calibre` | `kcc`), `kccPath`, `kccProfile` (a key of `KCC_PROFILES`), `comicManga`, `comicColor`
 
 `kindle-asin-cache.json` in the same folder maps a filename on a Windows MTP Kindle to its ASIN, because Windows MTP can't read files in place.
 
 ## Authentication
 
-- **API key:** the user pastes an ABS API key; every request sends `Authorization: Bearer <apiKey>`.
-- **OIDC / SSO:** `start-oidc-login` opens a modal window on an isolated session partition, runs ABS's `/auth/openid` flow with PKCE (S256), catches the redirect to `abs2kindle://callback` with `will-navigate` / `will-redirect`, and exchanges the code at `/auth/openid/callback`. The renderer saves the returned token as `apiKey`. The option only shows when ABS's public `/status` lists `openid`.
-- Cover images load from `/api/items/<id>/cover?token=<apiKey>` in the renderer.
+- **API key** (`authMethod: "apikey"`): the user pastes an ABS API key; every request sends `Authorization: Bearer <apiKey>`. It is never refreshed.
+- **OIDC / SSO** (`authMethod: "oidc"`): `start-oidc-login` opens a modal window on an isolated session partition, runs ABS's `/auth/openid` flow with PKCE (S256), catches the redirect to `abs2kindle://callback` with `will-navigate` / `will-redirect`, and exchanges the code at `/auth/openid/callback`. On ABS 2.26+ that returns a short-lived access token and a refresh token, saved as `accessToken` / `refreshToken`. Older servers return only `user.token`, which is used as before. The option only shows when ABS's public `/status` lists `openid`.
+- `src/lib/auth.js` renews the access token with `POST /auth/refresh` (`x-refresh-token` header) shortly before it expires and on any 401, with one retry. Parallel requests share one refresh, because ABS rotates the refresh token on every use. If the refresh is rejected, the tokens are cleared and the renderer gets `auth-sign-in-required`; new tokens reach it as `auth-token-changed`.
+- Route every ABS call through `auth.withToken()`. Don't read `apiKey` directly for requests, and keep the refresh token in the main process.
+- Settings saved by older versions (`authMethod: "oidc"` with the token in `apiKey`) keep working until the next SSO sign-in.
+- Cover images load from `/api/items/<id>/cover?token=<authToken>` in the renderer.
 - All requests use `rejectUnauthorized: false` so self-signed ABS servers work.
 
 `registerLinuxProtocol()` writes a `.desktop` file and wrapper script for `abs2kindle://` URLs that forward to a Unix socket, but nothing listens on that socket yet. Sign-in doesn't depend on it.
