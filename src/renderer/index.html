@@ -42,6 +42,12 @@
                 <line x1="12" y1="9" x2="12" y2="13" />
                 <line x1="12" y1="17" x2="12.01" y2="17" />
             </symbol>
+            <!-- info -->
+            <symbol id="icon-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="16" x2="12" y2="12" />
+                <line x1="12" y1="8" x2="12.01" y2="8" />
+            </symbol>
             <!-- check -->
             <symbol id="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="20 6 9 17 4 12" />
@@ -294,6 +300,20 @@
                           <!-- Comics -->
                           <div class="settings-panel hidden" id="settings-panel-comics" role="tabpanel">
                             <p class="settings-hint">CBZ, CBR and CB7 comics are converted for your Kindle with Calibre. If Kindle Comic Converter (KCC) is installed, it can be used instead for sharper, full-screen pages. PDFs are sent as they are.</p>
+
+                            <!-- KCC missing banner: a suggestion, or a warning when KCC is required -->
+                            <div id="kcc-banner" class="calibre-banner neutral hidden">
+                                <svg class="icon calibre-banner-icon"><use id="kcc-banner-icon" href="#icon-info" /></svg>
+                                <div class="calibre-banner-body">
+                                    <strong>Kindle Comic Converter (KCC) is not installed.</strong>
+                                    <span id="kcc-banner-text">Comics are still sent, converted with Calibre. Install KCC's command-line tool, <code>kcc-c2e</code>, for sharper, full-screen comic pages.</span>
+                                    <a href="https://github.com/ciromattia/kcc/wiki/Installation" target="_blank">
+                                        How to install KCC
+                                        <svg class="icon" style="width:11px;height:11px;vertical-align:-1px"><use href="#icon-external-link" /></svg>
+                                    </a>
+                                    <span class="calibre-banner-hint">If ABS2Kindle doesn't find it after you install it, enter its location in the KCC command path setting below.</span>
+                                </div>
+                            </div>
 
                             <label>Comic converter
                                 <select id="select-comic-converter" class="settings-select">

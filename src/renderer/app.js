@@ -1311,19 +1311,42 @@ async function loadSettingsIntoForm() {
 // Each control saves as soon as it changes.
 let comicSettingsWired = false;
 
+// Set once the Settings nav warning exists; marks it when comics are set to
+// KCC only and KCC can't be found, because sending a comic would then fail.
+let onKccRequiredMissing = null;
+
+// KCC is optional, so a missing KCC is a suggestion, unless the converter
+// is "KCC only", where it is a problem.
+function setKccBanner(found) {
+  const required =
+    document.getElementById("select-comic-converter").value === "kcc";
+  const banner = document.getElementById("kcc-banner");
+  banner.classList.toggle("hidden", found);
+  banner.classList.toggle("neutral", !required);
+  document
+    .getElementById("kcc-banner-icon")
+    .setAttribute("href", required ? "#icon-alert" : "#icon-info");
+  document.getElementById("kcc-banner-text").innerHTML = required
+    ? "Comics are set to use KCC only, so sending a comic will fail. Install KCC's command-line tool, <code>kcc-c2e</code>, or choose another comic converter."
+    : "Comics are still sent, converted with Calibre. Install KCC's command-line tool, <code>kcc-c2e</code>, for sharper, full-screen comic pages.";
+  onKccRequiredMissing?.(required && !found);
+}
+
 async function refreshKccStatus() {
   const el = document.getElementById("kcc-status");
   const kccPath = document.getElementById("input-kcc-path").value.trim();
   const { found, path: foundPath } = await window.api.checkKcc({ kccPath });
+  setKccBanner(found);
   if (found) {
     el.textContent = `KCC found: ${foundPath}`;
     el.className = "settings-hint ok";
   } else if (kccPath) {
-    el.textContent = "Nothing found at that path. Comics will be converted with Calibre.";
+    el.textContent = "Nothing found at the KCC command path.";
     el.className = "settings-hint";
   } else {
-    el.textContent = "KCC not found. Comics will be converted with Calibre.";
-    el.className = "settings-hint";
+    // The banner above says KCC is missing and what happens instead.
+    el.textContent = "";
+    el.className = "settings-hint hidden";
   }
 }
 
@@ -1359,9 +1382,10 @@ async function initComicSettings() {
     await window.api.saveSettings(data);
     Object.assign(settingsForRenderer, data);
   };
-  converter.addEventListener("change", () =>
-    save({ comicConverter: converter.value }),
-  );
+  converter.addEventListener("change", () => {
+    save({ comicConverter: converter.value });
+    refreshKccStatus();
+  });
   profile.addEventListener("change", () => save({ kccProfile: profile.value }));
   manga.addEventListener("change", () => save({ comicManga: manga.checked }));
   color.addEventListener("change", () => save({ comicColor: color.checked }));
@@ -1490,6 +1514,10 @@ window.addEventListener("DOMContentLoaded", async () => {
       .getElementById("nav-settings")
       .classList.toggle("has-warnings", configWarnings.size > 0);
   }
+
+  // KCC set as the only comic converter but not installed.
+  onKccRequiredMissing = (missing) => setConfigWarning("kcc", missing);
+  refreshKccStatus();
 
   // ── SSO session ─────────────────────────────────────────────
   // Covers use the access token in their URL, so keep it current.

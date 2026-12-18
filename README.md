@@ -101,7 +101,7 @@ Comics work with Calibre alone. For sharper, full-screen pages and Kindle's pane
 2. KCC needs Amazon's `kindlegen` to make Kindle files. On Windows it's found automatically once [Kindle Previewer](https://kdp.amazon.com/en_US/help/topic/G202131170) is installed. On Linux, follow [KCC's kindlegen instructions](https://github.com/ciromattia/kcc/wiki/Installation#kindlegen).
 3. KCC also needs `7z` to open comic archives (`p7zip` on most distros).
 
-Then check **Settings → Comics**: it says whether KCC was found.
+Then open the **Comics** tab in **Settings**. Until KCC is found, it shows a note with a link to KCC's install guide; once it's found, it shows where. If **Comic converter** is set to **Kindle Comic Converter only** and KCC is missing, the note turns amber and Settings shows a warning, because comics can't be sent that way.
 
 ## Getting started
 

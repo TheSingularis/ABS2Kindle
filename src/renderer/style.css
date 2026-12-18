@@ -601,6 +601,16 @@ button svg.icon {
     display: none;
 }
 
+/* Neutral variant: a suggestion rather than a problem (KCC is optional). */
+.calibre-banner.neutral {
+    background: var(--surface);
+    border-color: var(--border);
+}
+
+.calibre-banner.neutral .calibre-banner-icon {
+    color: var(--text2);
+}
+
 .calibre-banner-icon {
     color: var(--accent);
     flex-shrink: 0;

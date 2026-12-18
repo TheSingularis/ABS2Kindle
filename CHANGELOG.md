@@ -13,6 +13,7 @@ Versions correspond to git tags.
 - ABS2Kindle can now update itself. The Windows installer and the Linux AppImage download new versions in the background, and the update installs when you click **Restart to Update** or the next time you start the app
 - New Updates tab in Settings: see your version, check for updates now, or turn off the automatic check
 - The .deb, .rpm and pacman packages tell you when a new version is out and link to the download
+- The Comics tab tells you when Kindle Comic Converter (KCC) isn't installed and links to its install guide. If comics are set to use KCC only, Settings shows a warning, because sending a comic would fail
 
 ### Changed
 - The Windows installer is now `ABS2Kindle-win-Setup.exe`. It installs for your user only, without administrator rights. If you have 0.2.5 or earlier, uninstall it first, then run the new installer; your settings are kept
