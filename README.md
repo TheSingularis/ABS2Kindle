@@ -103,7 +103,9 @@ In **Settings → Comics** you can choose the converter (*Automatic* uses KCC wh
    - Switch the toggle to *OIDC / SSO*
    - The server URL is saved automatically once validated; click **Sign in with SSO**
    - A browser window will open showing your server's login page
-   - Log in as normal — the app captures the token automatically and saves it
+   - Log in as normal — the app saves the session and renews it by itself, so you stay signed in as long as you open the app at least once a month (ABS's default refresh-token lifetime is 30 days)
+   - Needs ABS 2.26 or newer for the renewing session; older servers fall back to their non-expiring login token
+   - If the session can't be renewed (for example after the server's token secret changes), the Settings item shows a warning and you click **Sign in with SSO** again
    - The OIDC option is only available if your ABS server has OpenID Connect configured (ABS Settings → Authentication → OpenID Connect)
 
 4. Plug in your Kindle and click **↻ Refresh** in the Devices panel

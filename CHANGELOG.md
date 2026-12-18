@@ -17,6 +17,8 @@ Versions correspond to git tags.
 - PDFs can now be sent to your Kindle as they are
 
 ### Fixed
+- Signing in with SSO now keeps you signed in: the app renews your session by itself instead of saving an old login token that the server could later reject
+- If your SSO session does run out, the app tells you to sign in again instead of showing a parse error
 - Comic files no longer fail with a confusing conversion error
 - The book count for a connected Kindle now includes PDFs
 

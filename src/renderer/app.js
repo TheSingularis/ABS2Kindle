@@ -237,7 +237,7 @@ async function loadKindleBooks(device) {
     thumbEl.className = "kindle-book-thumb";
     if (hasCover) {
       const img = document.createElement("img");
-      img.src = `${settingsForRenderer.serverUrl}/api/items/${matchedBook.id}/cover?token=${settingsForRenderer.apiKey}`;
+      img.src = `${settingsForRenderer.serverUrl}/api/items/${matchedBook.id}/cover?token=${settingsForRenderer.authToken}`;
       img.alt = "";
       img.onerror = () => {
         img.remove();
@@ -326,7 +326,7 @@ async function loadKindleBooks(device) {
               const { thumbEl } = entry;
               thumbEl.innerHTML = "";
               const img = document.createElement("img");
-              img.src = `${settingsForRenderer.serverUrl}/api/items/${matchedBook.id}/cover?token=${settingsForRenderer.apiKey}`;
+              img.src = `${settingsForRenderer.serverUrl}/api/items/${matchedBook.id}/cover?token=${settingsForRenderer.authToken}`;
               img.alt = "";
               img.onerror = () => {
                 img.remove();
@@ -536,7 +536,7 @@ function buildHomeBookCard(item) {
   coverEl.className = "home-book-cover";
   if (hasCover) {
     const img = document.createElement("img");
-    img.src = `${settingsForRenderer.serverUrl}/api/items/${item.id}/cover?token=${settingsForRenderer.apiKey}`;
+    img.src = `${settingsForRenderer.serverUrl}/api/items/${item.id}/cover?token=${settingsForRenderer.authToken}`;
     img.alt = "";
     img.addEventListener("error", () => {
       img.remove();
@@ -613,7 +613,7 @@ function buildSeriesCard(series) {
   } else {
     previewBooks.forEach((b) => {
       const img = document.createElement("img");
-      img.src = `${settingsForRenderer.serverUrl}/api/items/${b.id}/cover?token=${settingsForRenderer.apiKey}`;
+      img.src = `${settingsForRenderer.serverUrl}/api/items/${b.id}/cover?token=${settingsForRenderer.authToken}`;
       img.alt = "";
       img.addEventListener("error", () => {
         img.remove();
@@ -742,7 +742,7 @@ function renderGrid(books) {
     if (hasCover) {
       const img = document.createElement("img");
       img.className = "book-cover";
-      img.src = `${settingsForRenderer.serverUrl}/api/items/${book.id}/cover?token=${settingsForRenderer.apiKey}`;
+      img.src = `${settingsForRenderer.serverUrl}/api/items/${book.id}/cover?token=${settingsForRenderer.authToken}`;
       img.alt = "";
       img.addEventListener("error", () => {
         img.remove();
@@ -1193,6 +1193,7 @@ document.getElementById("btn-save").addEventListener("click", async () => {
     .replace(/\/$/, "");
   const apiKey = document.getElementById("input-apikey").value.trim();
   await window.api.saveSettings({ serverUrl, apiKey, authMethod: "apikey" });
+  settingsForRenderer = await window.api.getSettings();
   document.getElementById("test-result").textContent = "Saved.";
   document.getElementById("test-result").className = "ok";
 });
@@ -1242,12 +1243,7 @@ document
     btn.disabled = false;
 
     if (result.ok) {
-      // Persist the token as apiKey so all existing API calls continue to work.
-      await window.api.saveSettings({
-        serverUrl,
-        apiKey: result.token,
-        authMethod: "oidc",
-      });
+      // The main process has saved the SSO tokens; the API key is left as is.
       settingsForRenderer = await window.api.getSettings();
       el.innerHTML = `${iconHtml("check")} Signed in successfully.`;
       el.className = "ok";
@@ -1357,7 +1353,14 @@ async function initComicSettings() {
 window.addEventListener("DOMContentLoaded", async () => {
   await initSettings();
   loadSettingsIntoForm();
-  if (settingsForRenderer.serverUrl && settingsForRenderer.apiKey) {
+  // An expired SSO session still loads, so the library shows why it can't.
+  const hasSsoSession =
+    settingsForRenderer.authMethod === "oidc" &&
+    typeof settingsForRenderer.accessToken === "string";
+  if (
+    settingsForRenderer.serverUrl &&
+    (settingsForRenderer.authToken || hasSsoSession)
+  ) {
     loadLibrary();
   }
 
@@ -1373,6 +1376,29 @@ window.addEventListener("DOMContentLoaded", async () => {
     document
       .getElementById("nav-settings")
       .classList.toggle("has-warnings", configWarnings.size > 0);
+  }
+
+  // ── SSO session ─────────────────────────────────────────────
+  // Covers use the access token in their URL, so keep it current.
+  window.api.onAuthTokenChanged(({ authToken }) => {
+    settingsForRenderer.accessToken = authToken;
+    setConfigWarning("sso", false);
+    if (settingsForRenderer.authMethod !== "oidc") return;
+    settingsForRenderer.authToken = authToken;
+  });
+  window.api.onAuthSignInRequired(() => {
+    settingsForRenderer.authToken = "";
+    settingsForRenderer.accessToken = "";
+    setConfigWarning("sso", true);
+    const el = document.getElementById("oidc-result");
+    el.innerHTML = `${iconHtml("x")} Your SSO session has expired. Sign in again.`;
+    el.className = "err";
+  });
+  if (
+    settingsForRenderer.authMethod === "oidc" &&
+    settingsForRenderer.accessToken === ""
+  ) {
+    setConfigWarning("sso", true);
   }
 
   // ── Calibre presence banner ─────────────────────────────────

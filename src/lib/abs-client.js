@@ -2,6 +2,15 @@ const http = require("http");
 const https = require("https");
 const fs = require("fs");
 
+/** Error for a 401 answer; `status` lets callers renew an SSO session. */
+function unauthorized() {
+  const e = new Error(
+    "The server rejected the sign-in (401). Check the API key, or sign in again in Settings.",
+  );
+  e.status = 401;
+  return e;
+}
+
 /**
  * Make an authenticated GET request to the ABS API.
  * @param {string} serverUrl  e.g. "https://abs.example.com"
@@ -25,6 +34,10 @@ function absRequest(serverUrl, apiKey, endpoint) {
         let data = "";
         res.on("data", (c) => (data += c));
         res.on("end", () => {
+          if (res.statusCode === 401) {
+            reject(unauthorized());
+            return;
+          }
           try {
             resolve(JSON.parse(data));
           } catch (e) {
@@ -64,6 +77,11 @@ function downloadFile(url, apiKey, destPath) {
           return;
         }
 
+        if (res.statusCode === 401) {
+          res.resume();
+          reject(unauthorized());
+          return;
+        }
         if (res.statusCode !== 200) {
           reject(new Error(`Server returned ${res.statusCode}`));
           return;
