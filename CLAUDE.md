@@ -123,6 +123,7 @@ Releases ship two kinds of package:
 - `contextIsolation: true`, `nodeIntegration: false`; the renderer only reaches Node through `window.api`.
 - Frameless window: `#titlebar` holds the wordmark and the minimise / maximise / close buttons.
 - Views: Home (ABS personalised shelves), Library (grid with search, sort, filter), Kindle (books on a device), Settings. `showView(name)` switches them.
+- Settings has tabs (`.settings-tab` / `#settings-panel-<name>`: `server`, `comics`, `updates`); `showSettingsTab(name)` switches them. A new setting goes in the panel it belongs to, or a new tab. The auth pill slider measures its buttons, so it is repositioned whenever the Server tab is shown.
 - `applyFilters()` is the one way to re-render the library grid; call it rather than firing synthetic `input` events.
 - External links open in the system browser through `setWindowOpenHandler`.
 - Single-instance lock: a second launch quits. On Windows, kill leftover `electron.exe` processes before relaunching during development.

@@ -647,7 +647,45 @@ button svg.icon {
     margin-top: 2px;
 }
 
-#settings-form {
+/* ── Settings tabs ──────────────────────────────────────────── */
+#view-settings h2.settings-title {
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 12px;
+}
+
+.settings-tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 20px;
+}
+
+.settings-tabs .settings-tab {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: var(--text2);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 12px;
+    margin-bottom: -1px;
+    transition: color 0.15s, border-color 0.15s;
+}
+
+.settings-tabs .settings-tab:hover {
+    color: var(--text);
+    opacity: 1;
+}
+
+.settings-tabs .settings-tab.active {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+}
+
+#settings-form,
+.settings-panel {
     display: flex;
     flex-direction: column;
     gap: 16px;
@@ -679,12 +717,6 @@ button svg.icon {
 
 #settings-form input:focus {
     border-color: var(--accent);
-}
-
-#settings-form .settings-section-heading {
-    margin-top: 16px;
-    padding-top: 20px;
-    border-top: 1px solid var(--border);
 }
 
 .settings-hint {

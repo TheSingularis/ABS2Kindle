@@ -230,8 +230,15 @@
                             </div>
                         </div>
 
+                        <h2 class="settings-title">Settings</h2>
+                        <div class="settings-tabs" id="settings-tabs" role="tablist">
+                            <button class="settings-tab active" role="tab" data-tab="server" aria-selected="true">Server</button>
+                            <button class="settings-tab" role="tab" data-tab="comics" aria-selected="false">Comics</button>
+                            <button class="settings-tab" role="tab" data-tab="updates" aria-selected="false">Updates</button>
+                        </div>
+
                         <div id="settings-form">
-                            <h2>Server Settings</h2>
+                          <div class="settings-panel" id="settings-panel-server" role="tabpanel">
 
                             <label>Server URL
                                 <div class="url-input-wrap">
@@ -282,8 +289,10 @@
                                 </div>
                             </div>
 
-                            <!-- Comics -->
-                            <h2 class="settings-section-heading">Comics</h2>
+                          </div>
+
+                          <!-- Comics -->
+                          <div class="settings-panel hidden" id="settings-panel-comics" role="tabpanel">
                             <p class="settings-hint">CBZ, CBR and CB7 comics are converted for your Kindle with Calibre. If Kindle Comic Converter (KCC) is installed, it can be used instead for sharper, full-screen pages. PDFs are sent as they are.</p>
 
                             <label>Comic converter
@@ -312,8 +321,10 @@
                                 <span>Keep colour (for colour Kindles)</span>
                             </label>
 
-                            <!-- Updates -->
-                            <h2 class="settings-section-heading">Updates</h2>
+                          </div>
+
+                          <!-- Updates -->
+                          <div class="settings-panel hidden" id="settings-panel-updates" role="tabpanel">
                             <p class="settings-hint" id="update-version-hint"></p>
 
                             <label class="checkbox-row">
@@ -330,6 +341,7 @@
                                 </a>
                             </div>
                             <span id="update-status" class="settings-hint"></span>
+                          </div>
 
                         </div>
                     </div>

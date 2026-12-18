@@ -61,7 +61,7 @@ You also need Calibre installed; see [Requirements](#requirements).
 
 ### Updates
 
-The Windows installer and the AppImage keep themselves up to date. ABS2Kindle checks for a new version when it starts and twice a day while it's open, and downloads it in the background. When it's ready, **Update ready** shows in the sidebar: click **Restart to Update**, or just keep working and the update installs the next time you start ABS2Kindle. You can turn off the automatic check in [Settings](#settings).
+The Windows installer and the AppImage keep themselves up to date. ABS2Kindle checks for a new version when it starts and twice a day while it's open, and downloads it in the background. When it's ready, **Update ready** shows in the sidebar: click **Restart to Update**, or just keep working and the update installs the next time you start ABS2Kindle. You can turn off the automatic check on the **Updates** tab in [Settings](#settings).
 
 The AppImage replaces itself where it is. If you keep it in a folder that only an administrator can write to, Linux asks for your password when it updates.
 
@@ -107,9 +107,9 @@ Then check **Settings → Comics**: it says whether KCC was found.
 
 ### 1. Connect to your server
 
-Open **Settings** and type your server's address into **Server URL**, for example `http://192.168.1.10:13378`. It saves on its own once you stop typing: a green tick means ABS2Kindle found an Audiobookshelf server there, and a red cross means it didn't (the address isn't saved).
+Open **Settings**, stay on the **Server** tab, and type your server's address into **Server URL**, for example `http://192.168.1.10:13378`. It saves on its own once you stop typing: a green tick means ABS2Kindle found an Audiobookshelf server there, and a red cross means it didn't (the address isn't saved).
 
-![Settings, showing the server URL, sign-in options and comic settings](docs/images/settings-server.png)
+![The Server tab of Settings, showing the server URL and sign-in options](docs/images/settings-server.png)
 
 Then sign in one of two ways:
 
@@ -162,6 +162,8 @@ Click your Kindle in the sidebar to see what's on it. Books sent from ABS2Kindle
 
 ## Settings
 
+Settings has three tabs: **Server** (address and sign-in), **Comics** and **Updates**.
+
 | Setting | What it does |
 |---|---|
 | **Server URL** | Your Audiobookshelf address. Saved automatically once ABS2Kindle confirms there's a server there |
@@ -178,7 +180,7 @@ Click your Kindle in the sidebar to see what's on it. Books sent from ABS2Kindle
 | **Check for Updates** | Looks for a new version now. On Windows and the AppImage it downloads it too |
 | **Restart to Update** | Shows when an update has downloaded. Restarts ABS2Kindle on the new version. It waits if books are still being sent |
 
-![The Comics section of Settings](docs/images/settings-comics.png)
+![The Comics tab of Settings](docs/images/settings-comics.png)
 
 Settings are stored in `settings.json` in ABS2Kindle's data folder in your user profile.
 

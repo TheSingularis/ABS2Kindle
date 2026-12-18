@@ -72,6 +72,31 @@ document.getElementById("nav-settings").addEventListener("click", () => {
   });
 });
 
+// ── Settings tabs ─────────────────────────────────────────────
+// Server, Comics and Updates each have a tab; the last one picked stays
+// open when Settings is shown again.
+function showSettingsTab(name) {
+  document.querySelectorAll(".settings-tab").forEach((tab) => {
+    const on = tab.dataset.tab === name;
+    tab.classList.toggle("active", on);
+    tab.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  document.querySelectorAll(".settings-panel").forEach((panel) => {
+    panel.classList.toggle("hidden", panel.id !== `settings-panel-${name}`);
+  });
+  if (name === "server") {
+    // The pill slider needs layout to measure its buttons.
+    requestAnimationFrame(() => {
+      const active = document.querySelector(".auth-pill-btn.active");
+      if (active) positionPillSlider(active);
+    });
+  }
+}
+
+document.querySelectorAll(".settings-tab").forEach((tab) =>
+  tab.addEventListener("click", () => showSettingsTab(tab.dataset.tab)),
+);
+
 // ── Kindle Detection ──────────────────────────────────────────
 let detectedKindles = [];
 let selectedKindle = null;
@@ -1430,11 +1455,7 @@ async function initUpdates() {
     .getElementById("nav-update")
     .addEventListener("click", () => {
       document.getElementById("nav-settings").click();
-      requestAnimationFrame(() =>
-        document
-          .getElementById("update-status")
-          .scrollIntoView({ block: "center", behavior: "smooth" }),
-      );
+      showSettingsTab("updates");
     });
 
   window.api.onUpdateState(renderUpdateState);
