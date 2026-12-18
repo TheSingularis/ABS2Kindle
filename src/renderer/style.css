@@ -732,6 +732,25 @@ button svg.icon {
     accent-color: var(--accent);
 }
 
+/* ── Updates ──────────────────────────────────────────────── */
+.update-nav {
+    color: var(--accent);
+}
+
+.update-link {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.update-link:hover {
+    text-decoration: underline;
+}
+
 .form-row {
     display: flex;
     align-items: center;

@@ -1350,9 +1350,101 @@ async function initComicSettings() {
   });
 }
 
+// ── Updates ─────────────────────────────────────────────────
+// Velopack builds (Windows installer, AppImage) download updates by
+// themselves and show "Restart to Update". Other builds only link to the
+// release page. Development runs show the version and nothing else.
+function renderUpdateState(st) {
+  if (!st) return;
+  const hint = document.getElementById("update-version-hint");
+  const status = document.getElementById("update-status");
+  const checkBtn = document.getElementById("btn-check-updates");
+  const restartBtn = document.getElementById("btn-restart-update");
+  const link = document.getElementById("link-update-download");
+  const nav = document.getElementById("nav-update");
+  const navLabel = document.getElementById("nav-update-label");
+
+  const auto = document.getElementById("chk-auto-update").closest("label");
+  if (st.mode === "off") {
+    hint.textContent = `Version ${st.currentVersion}. Updates are turned off in development builds.`;
+    checkBtn.closest(".form-row").classList.add("hidden");
+    auto.classList.add("hidden");
+    return;
+  }
+  hint.textContent =
+    st.mode === "velopack"
+      ? `Version ${st.currentVersion}. New versions download in the background and install when you restart ABS2Kindle.`
+      : `Version ${st.currentVersion}. This copy can't update itself. When a new version is out, download it from the releases page.`;
+
+  const busy = st.status === "checking" || st.status === "downloading";
+  checkBtn.disabled = busy;
+  restartBtn.classList.toggle("hidden", st.status !== "ready");
+  link.classList.toggle("hidden", st.status !== "available");
+  if (st.url) link.href = st.url;
+
+  const messages = {
+    idle: "",
+    checking: "Checking for updates…",
+    "up-to-date": "ABS2Kindle is up to date.",
+    downloading: `Downloading version ${st.version}… ${Math.round(st.progress || 0)}%`,
+    ready: `Version ${st.version} is ready. Restart ABS2Kindle to finish updating.`,
+    available: `Version ${st.version} is available.`,
+    error: `Couldn't check for updates: ${st.error}`,
+  };
+  status.textContent = messages[st.status] || "";
+  status.className =
+    st.status === "ready" || st.status === "available"
+      ? "settings-hint ok"
+      : "settings-hint";
+
+  const showNav = st.status === "ready" || st.status === "available";
+  nav.classList.toggle("hidden", !showNav);
+  navLabel.textContent =
+    st.status === "ready" ? "Update ready" : "Update available";
+}
+
+async function initUpdates() {
+  const chk = document.getElementById("chk-auto-update");
+  chk.checked = settingsForRenderer.autoCheckUpdates !== false;
+  chk.addEventListener("change", async () => {
+    await window.api.saveSettings({ autoCheckUpdates: chk.checked });
+    settingsForRenderer.autoCheckUpdates = chk.checked;
+  });
+
+  document
+    .getElementById("btn-check-updates")
+    .addEventListener("click", () => window.api.checkForUpdates());
+
+  document
+    .getElementById("btn-restart-update")
+    .addEventListener("click", async () => {
+      const res = await window.api.restartToUpdate();
+      if (!res.ok) {
+        const status = document.getElementById("update-status");
+        status.textContent = res.error;
+        status.className = "settings-hint";
+      }
+    });
+
+  document
+    .getElementById("nav-update")
+    .addEventListener("click", () => {
+      document.getElementById("nav-settings").click();
+      requestAnimationFrame(() =>
+        document
+          .getElementById("update-status")
+          .scrollIntoView({ block: "center", behavior: "smooth" }),
+      );
+    });
+
+  window.api.onUpdateState(renderUpdateState);
+  renderUpdateState(await window.api.getUpdateState());
+}
+
 window.addEventListener("DOMContentLoaded", async () => {
   await initSettings();
   loadSettingsIntoForm();
+  initUpdates();
   // An expired SSO session still loads, so the library shows why it can't.
   const hasSsoSession =
     settingsForRenderer.authMethod === "oidc" &&

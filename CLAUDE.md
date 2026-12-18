@@ -2,7 +2,7 @@
 
 Electron desktop app (Linux and Windows) that sends ebooks, comics and PDFs from an Audiobookshelf (ABS) server to a Kindle plugged in over USB. Calibre converts books to AZW3, the app writes the book's real ASIN into the file, and the file is copied to the Kindle's `documents` folder over MTP or a mounted filesystem.
 
-Plain HTML/CSS/JS, no frontend framework, no bundler, no TypeScript. Runtime dependencies are Node built-ins only; `electron` and `electron-builder` are the only dev dependencies.
+Plain HTML/CSS/JS, no frontend framework, no bundler, no TypeScript. The one runtime dependency is `velopack` (updates, with native `.node` files that `asarUnpack` keeps outside the asar); everything else is Node built-ins. `electron` and `electron-builder` are the only dev dependencies.
 
 ## Rules
 
@@ -22,7 +22,7 @@ npm start              # Linux, runs the NixOS system Electron: /run/current-sys
 npm run start:windows  # electron . (uses the npm Electron)
 npm test               # node --test "test/*.test.js"
 npm run build:linux    # AppImage, deb, rpm, pacman into dist/
-npm run build:win      # NSIS installer
+npm run build:win      # NSIS installer (local builds only; releases ship the Velopack Setup.exe)
 ```
 
 On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
@@ -40,13 +40,14 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/abs-client.js` | `absRequest()` (GET `/api/<endpoint>` with Bearer token, JSON) and `downloadFile()` |
 | `src/lib/kindle-detect.js` | Finds Kindles: GVFS/USB mounts, KDE kmtpd over D-Bus, jmtpfs, Windows Shell.Application |
 | `src/lib/kindle-transfer.js` | Format sniffing, `ebook-convert`, ASIN read/write in EXTH 113, `copyToKindle()` for each device type |
+| `src/lib/updater.js` | Updates: `runVelopackStartup()` (first line of `main.js`) and `createUpdater()` |
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
-| `test/` | `comic.test.js` and `auth.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `test/` | `comic.test.js`, `auth.test.js` and `updater.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
 | `build/flatpak/` | Flatpak manifest, `.desktop` file, metainfo, icon. Not usable yet: Calibre isn't reachable from the sandbox |
-| `.github/workflows/` | `build.yml` (AppImage + Windows on push to main and PRs), `release.yml` (on `vX.Y` / `vX.Y.Z` tags), `cleanup-storage.yml` |
+| `.github/workflows/` | `build.yml` (Velopack AppImage + Windows Setup.exe on push to main and PRs), `release.yml` (on `vX.Y` / `vX.Y.Z` tags), `cleanup-storage.yml` |
 
 ## Settings
 
@@ -55,6 +56,7 @@ Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS
 - `serverUrl`, `apiKey`, `authMethod` (`"apikey"` or `"oidc"`)
 - `accessToken`, `refreshToken`: the SSO session (ABS 2.26+). `get-settings` never returns `refreshToken`; it adds `authToken`, the token to use in cover URLs
 - `comicConverter` (`auto` | `calibre` | `kcc`), `kccPath`, `kccProfile` (a key of `KCC_PROFILES`), `comicManga`, `comicColor`
+- `autoCheckUpdates` (missing means on)
 
 `kindle-asin-cache.json` in the same folder maps a filename on a Windows MTP Kindle to its ASIN, because Windows MTP can't read files in place.
 
@@ -84,6 +86,20 @@ Up to 3 books are processed at once; the copy to the Kindle is serialised becaus
 4. Copy to the Kindle as `<title with <>:"/\|?* replaced by _, max 80 chars>.<ext>`.
 
 Progress goes to the renderer as `transfer-progress` events `{ current, total, itemId, status, title?, error? }`. `status` is `downloading`, `converting`, `copying`, `done`, `error`, `calibre-missing` or `dolphin-blocking`. A `dolphin-blocking` failure aborts the copies still queued.
+
+## Updates
+
+Releases ship two kinds of package:
+
+- **Velopack** (Windows `ABS2Kindle-win-Setup.exe`, Linux `ABS2Kindle.AppImage`): electron-builder makes `dist/<os>-unpacked`, then `vpk pack` (pack id `ABS2Kindle`) wraps it. These update in place from GitHub Releases through Velopack's `GithubSource`. Velopack makes only AppImages on Linux.
+- **electron-builder** (deb, rpm, pacman): can't update themselves. `UpdateManager` throws there, so the updater falls back to reading the `github.com/.../releases/latest` redirect and links to the newer release.
+
+`createUpdater()` modes: `velopack`, `notify` (the fallback) or `off` (`app.isPackaged` is false). It checks 15 s after start-up and every 12 hours when `autoCheckUpdates` is on. In `velopack` mode it downloads at once; `restart-to-update` refuses while `send-to-kindle` is running (`sendsInFlight`). An update that isn't applied by a restart is applied on the next start-up. The renderer gets `update-state` events `{ mode, currentVersion, status, version, progress, url, error }`.
+
+- `runVelopackStartup()` must stay the first statement in `main.js`: the installer and updater start the app with hook arguments and expect it to exit.
+- Keep `VPK_VERSION` in both workflows equal to the `velopack` version in `package.json` (pinned exactly).
+- Never change the pack id: installed copies use it to find updates.
+- `ABS2KINDLE_UPDATE_SOURCE` points a packaged build at a local folder or URL of `vpk pack` output, for testing updates.
 
 ## Kindle devices
 

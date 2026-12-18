@@ -42,6 +42,7 @@ ABS2Kindle is a desktop app for Linux and Windows. Pick books from your Audioboo
 - **See what's already on your Kindle.** Books already on the device get an **On Kindle** badge, and the device view lists what's there so you can remove books.
 - **Works with your desktop.** Finds Kindles on Windows, KDE Plasma, GNOME and other Linux desktops without extra drivers.
 - **Sign in with SSO** if your ABS server uses OpenID Connect, or use an API key.
+- **Updates itself.** The Windows installer and the AppImage download new versions in the background and install them when you restart.
 
 ## Install
 
@@ -49,14 +50,24 @@ Download the latest version from the [Releases page](https://github.com/TheSingu
 
 | Platform | File | How to install |
 |---|---|---|
-| Windows | `ABS2Kindle.Setup.<version>.exe` | Run the installer |
-| Any Linux | `ABS2Kindle-<version>.AppImage` | `chmod +x ABS2Kindle-*.AppImage`, then run it |
+| Windows | `ABS2Kindle-win-Setup.exe` | Run the installer. It installs for your user only and doesn't need administrator rights |
+| Any Linux | `ABS2Kindle.AppImage` | `chmod +x ABS2Kindle.AppImage`, then run it |
 | Debian / Ubuntu | `abs2kindle_<version>_amd64.deb` | `sudo apt install ./abs2kindle_*_amd64.deb` |
 | Fedora / openSUSE | `abs2kindle-<version>.x86_64.rpm` | `sudo dnf install ./abs2kindle-*.x86_64.rpm` |
 
 On Arch, use the AppImage, or [build a pacman package](#building-from-source) yourself. ABS2Kindle isn't in the AUR or on Flathub yet.
 
 You also need Calibre installed; see [Requirements](#requirements).
+
+### Updates
+
+The Windows installer and the AppImage keep themselves up to date. ABS2Kindle checks for a new version when it starts and twice a day while it's open, and downloads it in the background. When it's ready, **Update ready** shows in the sidebar: click **Restart to Update**, or just keep working and the update installs the next time you start ABS2Kindle. You can turn off the automatic check in [Settings](#settings).
+
+The AppImage replaces itself where it is. If you keep it in a folder that only an administrator can write to, Linux asks for your password when it updates.
+
+The .deb, .rpm and pacman packages can't update themselves. They tell you when a new version is out and link to the download.
+
+**Upgrading from 0.2.5 or earlier on Windows:** the old installer can't update to the new one. Uninstall ABS2Kindle from **Settings > Apps**, then run `ABS2Kindle-win-Setup.exe`. Your settings are kept. You only need to do this once.
 
 ## Requirements
 
@@ -163,6 +174,9 @@ Click your Kindle in the sidebar to see what's on it. Books sent from ABS2Kindle
 | **KCC command path** | Where `kcc-c2e` is, if it isn't on your `PATH`. The line under **Comic converter** says whether it was found |
 | **Read comics right to left (manga)** | Treats comics as manga, so pages and split spreads read right to left |
 | **Keep colour (for colour Kindles)** | Leaves comic pages in colour instead of greyscale |
+| **Check for updates automatically** | Looks for a new version at start-up and twice a day. Turn it off to check only when you click **Check for Updates** |
+| **Check for Updates** | Looks for a new version now. On Windows and the AppImage it downloads it too |
+| **Restart to Update** | Shows when an update has downloaded. Restarts ABS2Kindle on the new version. It waits if books are still being sent |
 
 ![The Comics section of Settings](docs/images/settings-comics.png)
 
@@ -263,11 +277,26 @@ npm run build:linux        # AppImage, .deb, .rpm and pacman package in dist/
 npm run build:win          # Windows installer in dist/
 ```
 
+The self-updating Windows installer and AppImage that releases ship are made with [Velopack](https://velopack.io/). To make them yourself, install the .NET 8 SDK and Velopack's `vpk` tool (`dotnet tool install -g vpk --version 1.2.161`; on Linux also `squashfs-tools` and `zstd`), then:
+
+```sh
+# Linux: makes releases/ABS2Kindle.AppImage
+npx electron-builder --linux dir
+vpk pack --packId ABS2Kindle --packVersion 1.0.0 --packDir dist/linux-unpacked \
+  --mainExe abs2kindle --icon build/icons/512x512.png --outputDir releases
+
+# Windows: makes releases\ABS2Kindle-win-Setup.exe
+npx electron-builder --win dir
+vpk pack --packId ABS2Kindle --packVersion 1.0.0 --packDir dist\win-unpacked --mainExe ABS2Kindle.exe --icon build\icon.ico --runtime win-x64 --outputDir releases
+```
+
+To test an update without publishing it, pack two versions into the same `releases` folder, install or run the older one, and start it with `ABS2KINDLE_UPDATE_SOURCE` set to that folder. Updates are turned off when you run ABS2Kindle from source.
+
 `npm start` runs Electron from `/run/current-system/sw/bin/electron`, which only exists on NixOS. Elsewhere, use `npm run start:windows` (it runs `electron .` from `node_modules`).
 
 The app is plain HTML, CSS and JavaScript on Electron, with no frontend framework. `src/main.js` is the main process, `src/lib/` holds the Audiobookshelf client, Kindle detection, transfer and comic code, and `src/renderer/` is the interface.
 
-Pushes and pull requests build an AppImage and a Windows installer in GitHub Actions. Pushing a `v*` tag builds the Linux and Windows packages and publishes them as a release.
+Pushes and pull requests build the AppImage and the Windows installer in GitHub Actions. Pushing a `v*` tag builds every package, packs the AppImage and the Windows installer with Velopack, and publishes them all as a release. Installed copies find the new version there.
 
 ## Credits
 

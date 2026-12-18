@@ -1,3 +1,7 @@
+// Velopack must run first: when the installer or updater starts the app it
+// may finish its work here and exit. It does nothing in other builds.
+require("./lib/updater").runVelopackStartup();
+
 const { app, BrowserWindow, ipcMain, session, shell } = require("electron");
 const path = require("path");
 const fs = require("fs");
@@ -619,9 +623,22 @@ ipcMain.handle("detect-kindles", async () => {
 });
 
 // ── IPC: Transfer ─────────────────────────────────────────────
+// Books currently being sent; an update restart waits until this is 0.
+let sendsInFlight = 0;
+const trackSend =
+  (handler) =>
+  async (...args) => {
+    sendsInFlight++;
+    try {
+      return await handler(...args);
+    } finally {
+      sendsInFlight--;
+    }
+  };
+
 ipcMain.handle(
   "send-to-kindle",
-  async (event, { itemIds, kindleDocumentsPath, device }) => {
+  trackSend(async (event, { itemIds, kindleDocumentsPath, device }) => {
     const { serverUrl } = settingsStore;
     const total = itemIds.length;
     const results = [];
@@ -854,7 +871,7 @@ ipcMain.handle(
     await Promise.allSettled(executing);
 
     return { results };
-  },
+  }),
 );
 
 // ──── Kindle Book Management ──────────────────────────────────
@@ -1145,6 +1162,36 @@ ipcMain.handle("delete-kindle-book", async (_, { device, filename }) => {
   }
 });
 
+// ── IPC: Updates ──────────────────────────────────────────────
+const { createUpdater } = require("./lib/updater");
+let updater = null;
+
+function getUpdater() {
+  if (!updater) {
+    updater = createUpdater({
+      currentVersion: app.getVersion(),
+      enabled: app.isPackaged,
+      isAutoCheckOn: () => settingsStore.autoCheckUpdates !== false,
+      isBusy: () => sendsInFlight > 0,
+      onState: (state) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("update-state", state);
+        }
+      },
+      quit: () => app.quit(),
+      // Developer override for testing updates against a local folder or URL.
+      source: process.env.ABS2KINDLE_UPDATE_SOURCE || undefined,
+    });
+  }
+  return updater;
+}
+
+ipcMain.handle("get-update-state", async () => getUpdater().getState());
+ipcMain.handle("check-for-updates", async () => getUpdater().check());
+ipcMain.handle("restart-to-update", async () =>
+  getUpdater().restartToUpdate(),
+);
+
 // ── Window controls ───────────────────────────────────────────
 ipcMain.on("window-minimize", () =>
   BrowserWindow.getFocusedWindow()?.minimize(),
@@ -1167,6 +1214,7 @@ if (!gotLock) {
     loadSettings();
     auth.schedule();
     createWindow();
+    getUpdater().start();
     // Probe for Calibre once the renderer is ready and push the result so
     // it can show a banner immediately on startup without waiting for a transfer.
     mainWindow.webContents.once("did-finish-load", () => {

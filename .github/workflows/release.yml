@@ -8,15 +8,36 @@ on:
       # patch release: v1.0.1
       - 'v[0-9]+.[0-9]+.[0-9]+'
 
+# The Windows installer and the Linux AppImage are made with Velopack, so they
+# update themselves from this repository's GitHub releases. electron-builder
+# only produces the unpacked app for them. The deb, rpm and pacman packages
+# are still built by electron-builder and don't update themselves.
+#
+# Keep VPK_VERSION equal to the velopack version in package.json.
+
+env:
+    VPK_VERSION: 1.2.161
+    PACK_ID: ABS2Kindle
+
 jobs:
     build:
         strategy:
             matrix:
                 include:
                     - os: ubuntu-latest
-                      args: --linux
+                      args: --linux dir deb rpm pacman
+                      channel: linux
+                      runtime: linux-x64
+                      packDir: dist/linux-unpacked
+                      mainExe: abs2kindle
+                      icon: build/icons/512x512.png
                     - os: windows-latest
-                      args: --win
+                      args: --win dir
+                      channel: win
+                      runtime: win-x64
+                      packDir: dist/win-unpacked
+                      mainExe: ABS2Kindle.exe
+                      icon: build/icon.ico
 
         runs-on: ${{ matrix.os }}
 
@@ -30,12 +51,21 @@ jobs:
               with:
                   node-version: 22
 
+            - uses: actions/setup-dotnet@v4
+              with:
+                  dotnet-version: 8.0.x
+
+            - name: Install vpk
+              run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
+
             - name: Set version from tag
+              id: version
               shell: bash
               run: |
                   TAG="${{ github.ref_name }}"
                   VERSION="${TAG#v}"
                   npm version "$VERSION" --no-git-tag-version --allow-same-version
+                  echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
             - name: Cache electron
               uses: actions/cache@v4
@@ -50,21 +80,56 @@ jobs:
 
             - name: Install system dependencies (Linux)
               if: runner.os == 'Linux'
-              run: sudo apt-get install -y libarchive-tools
+              run: sudo apt-get install -y libarchive-tools squashfs-tools zstd
 
             - name: Build
               run: npx electron-builder ${{ matrix.args }} --publish never
+
+            # The previous release lets vpk make a small delta update. There is
+            # none before the first Velopack release, so a failure here only
+            # means users download the full package once.
+            - name: Download previous release for delta updates
+              continue-on-error: true
+              shell: bash
+              run: >
+                  vpk download github
+                  --repoUrl "https://github.com/${{ github.repository }}"
+                  --token "${{ secrets.GITHUB_TOKEN }}"
+                  --channel ${{ matrix.channel }}
+                  --outputDir releases
+
+            - name: Pack with Velopack
+              shell: bash
+              run: >
+                  vpk pack
+                  --packId "$PACK_ID"
+                  --packVersion "${{ steps.version.outputs.version }}"
+                  --packTitle ABS2Kindle
+                  --packAuthors TheSingularis
+                  --packDir ${{ matrix.packDir }}
+                  --mainExe ${{ matrix.mainExe }}
+                  --icon ${{ matrix.icon }}
+                  --runtime ${{ matrix.runtime }}
+                  --channel ${{ matrix.channel }}
+                  --outputDir releases
+
+            # Older packages are already attached to earlier releases, and the
+            # updater finds them there.
+            - name: Drop packages from earlier releases
+              shell: bash
+              run: |
+                  VERSION="${{ steps.version.outputs.version }}"
+                  find releases -name '*.nupkg' ! -name "*-$VERSION-*" -print -delete
 
             - name: Upload artifacts
               uses: actions/upload-artifact@v4
               with:
                   name: release-${{ matrix.os }}
                   path: |
-                      dist/*.AppImage
                       dist/*.deb
                       dist/*.rpm
                       dist/*.pkg.tar.zst
-                      dist/*.exe
+                      releases/*
                   if-no-files-found: error
                   retention-days: 7
 
