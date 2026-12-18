@@ -67,7 +67,7 @@ The AppImage replaces itself where it is. If you keep it in a folder that only a
 
 The .deb, .rpm and pacman packages can't update themselves. They tell you when a new version is out and link to the download.
 
-**Upgrading from 0.2.5 or earlier on Windows:** the old installer can't update to the new one. Uninstall ABS2Kindle from **Settings > Apps**, then run `ABS2Kindle-win-Setup.exe`. Your settings are kept. You only need to do this once.
+**Upgrading from 0.2.4 or earlier on Windows:** just run `ABS2Kindle-win-Setup.exe`. It closes and removes the old version, keeps your settings, and from then on ABS2Kindle updates itself.
 
 ## Requirements
 
