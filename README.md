@@ -102,7 +102,7 @@ Open **Settings** and type your server's address into **Server URL**, for exampl
 Then sign in one of two ways:
 
 - **API Key.** In Audiobookshelf, go to **Settings → Users → API Keys** and create a key for your user (Audiobookshelf 2.26 or later; only admins can create keys). Paste it into **API Key**, click **Save**, then **Test Connection** to check it.
-- **OIDC / SSO.** If your server has OpenID Connect set up (Audiobookshelf **Settings → Authentication**), switch to **OIDC / SSO** and click **Sign in with SSO**. Your server's login page opens in a window; sign in as usual and ABS2Kindle keeps the session. If the button is greyed out, the server doesn't have OpenID Connect turned on.
+- **OIDC / SSO.** If your server has OpenID Connect set up (Audiobookshelf **Settings → Authentication**), switch to **OIDC / SSO** and click **Sign in with SSO**. Your server's login page opens in a window; sign in as usual and ABS2Kindle keeps the session, renewing it by itself. You stay signed in as long as you open ABS2Kindle at least once every 30 days (Audiobookshelf's default). On servers older than Audiobookshelf 2.26 the older, non-expiring login is used instead. If the button is greyed out, the server doesn't have OpenID Connect turned on.
 
 ### 2. Plug in your Kindle
 
@@ -205,6 +205,9 @@ ABS2Kindle matches books by the ASIN inside the file, then by title. Books sent 
 
 **The SSO button is greyed out**
 Your Audiobookshelf server doesn't have OpenID Connect turned on, or the **Server URL** isn't saved yet (look for the green tick).
+
+**"Your SSO session has expired"**
+The session couldn't be renewed, for example because you didn't open ABS2Kindle for over 30 days or the server's token secret was changed. The Settings item shows a warning: open Settings and click **Sign in with SSO** again.
 
 **Comics fail with KCC**
 KCC usually fails because `kindlegen` is missing. In **Automatic** mode the comic is converted with Calibre instead. In **Kindle Comic Converter only** mode the error is shown.

@@ -32,6 +32,34 @@ function saveAsinCache() {
 }
 const { absRequest, downloadFile } = require("./lib/abs-client");
 const {
+  createAuth,
+  currentToken,
+  tokensFromLoginResponse,
+} = require("./lib/auth");
+
+// Picks the token for each ABS request and keeps an SSO session alive.
+const auth = createAuth({
+  settingsStore,
+  saveSettings,
+  onTokenChanged: (token) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("auth-token-changed", { authToken: token });
+    }
+  },
+  onSignInRequired: () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("auth-sign-in-required");
+    }
+  },
+});
+
+// Settings as the window sees them: the refresh token stays in this process,
+// and authToken is the token to put in cover image URLs.
+function settingsForWindow() {
+  const { refreshToken, ...rest } = settingsStore;
+  return { ...rest, authToken: currentToken(settingsStore) };
+}
+const {
   findKindleMounts,
   findKindleMountsWindows,
   findKmtpdDevices,
@@ -198,7 +226,18 @@ ipcMain.handle("check-kcc", async (_, { kccPath } = {}) => {
   return { found: r.found, path: r.path, profiles: KCC_PROFILES };
 });
 
-ipcMain.handle("get-settings", () => settingsStore);
+ipcMain.handle("get-settings", async () => {
+  // Renew an SSO access token that is about to expire before the window
+  // builds cover URLs with it. Don't hold up the window for long if the
+  // server is unreachable.
+  let timer;
+  await Promise.race([
+    auth.getToken().catch(() => {}),
+    new Promise((r) => (timer = setTimeout(r, 5000))),
+  ]);
+  clearTimeout(timer);
+  return settingsForWindow();
+});
 ipcMain.handle("save-settings", (_, data) => {
   saveSettings(data);
   return { ok: true };
@@ -320,7 +359,8 @@ ipcMain.handle("test-connection", async (_, { serverUrl, apiKey }) => {
 // ── IPC: OIDC Login ───────────────────────────────────────────
 // Opens the ABS OIDC flow in a dedicated BrowserWindow.
 // Uses PKCE (S256) as required by the ABS OAuth2 implementation.
-// On success emits "oidc-token" to the renderer with the user's API token.
+// On success the access and refresh tokens are saved here (ABS 2.26+; older
+// servers only send the non-expiring user.token) and { ok: true } is returned.
 
 // PKCE helpers (Node built-ins only, no extra deps)
 function generateVerifier() {
@@ -465,8 +505,15 @@ ipcMain.handle("start-oidc-login", async (event, { serverUrl }) => {
           req.end();
         });
 
-        const token = tokenResult.body?.user?.token;
-        if (!token) {
+        // Since ABS 2.26 the response holds a short-lived accessToken and,
+        // because this is the "openid-mobile" flow, a refreshToken. Don't use
+        // user.token from those servers: it's the old non-expiring token,
+        // which can be stale after the server's token secret changes.
+        const tokens =
+          tokenResult.status === 200
+            ? tokensFromLoginResponse(tokenResult.body)
+            : null;
+        if (!tokens) {
           const msg =
             typeof tokenResult.body === "string"
               ? tokenResult.body
@@ -474,7 +521,8 @@ ipcMain.handle("start-oidc-login", async (event, { serverUrl }) => {
           return finish({ ok: false, error: `Token exchange failed: ${msg}` });
         }
 
-        finish({ ok: true, token });
+        auth.setSsoTokens({ serverUrl, ...tokens });
+        finish({ ok: true });
       } catch (err) {
         finish({ ok: false, error: err.message });
       }
@@ -485,9 +533,11 @@ ipcMain.handle("start-oidc-login", async (event, { serverUrl }) => {
 // ── IPC: Library ─────────────────────────────────────────────
 
 ipcMain.handle("get-libraries", async () => {
-  const { serverUrl, apiKey } = settingsStore;
+  const { serverUrl } = settingsStore;
   try {
-    const result = await absRequest(serverUrl, apiKey, "libraries");
+    const result = await auth.withToken((token) =>
+      absRequest(serverUrl, token, "libraries"),
+    );
     return result?.libraries ?? [];
   } catch (e) {
     return { error: e.message };
@@ -495,16 +545,18 @@ ipcMain.handle("get-libraries", async () => {
 });
 
 ipcMain.handle("get-books", async (_, { libraryId }) => {
-  const { serverUrl, apiKey } = settingsStore;
+  const { serverUrl } = settingsStore;
   try {
     let all = [];
     let page = 0;
     const limit = 100;
     while (true) {
-      const result = await absRequest(
-        serverUrl,
-        apiKey,
-        `libraries/${libraryId}/items?limit=${limit}&page=${page}`,
+      const result = await auth.withToken((token) =>
+        absRequest(
+          serverUrl,
+          token,
+          `libraries/${libraryId}/items?limit=${limit}&page=${page}`,
+        ),
       );
       const items =
         result?.results?.results ?? result?.results ?? result?.items ?? [];
@@ -523,12 +575,10 @@ ipcMain.handle("get-books", async (_, { libraryId }) => {
 // authenticated user (continue-series, recently-added, recent-series,
 // recommended, listen-again, newest-authors, etc.)
 ipcMain.handle("get-personalized", async (_, { libraryId }) => {
-  const { serverUrl, apiKey } = settingsStore;
+  const { serverUrl } = settingsStore;
   try {
-    const shelves = await absRequest(
-      serverUrl,
-      apiKey,
-      `libraries/${libraryId}/personalized?limit=20`,
+    const shelves = await auth.withToken((token) =>
+      absRequest(serverUrl, token, `libraries/${libraryId}/personalized?limit=20`),
     );
     if (!Array.isArray(shelves)) {
       return { ok: false, error: "Unexpected response from server" };
@@ -572,7 +622,7 @@ ipcMain.handle("detect-kindles", async () => {
 ipcMain.handle(
   "send-to-kindle",
   async (event, { itemIds, kindleDocumentsPath, device }) => {
-    const { serverUrl, apiKey } = settingsStore;
+    const { serverUrl } = settingsStore;
     const total = itemIds.length;
     const results = [];
 
@@ -611,7 +661,9 @@ ipcMain.handle(
       try {
         // ── Step 1: fetch metadata ────────────────────────────
         progress("downloading");
-        const item = await absRequest(serverUrl, apiKey, `items/${itemId}`);
+        const item = await auth.withToken((token) =>
+          absRequest(serverUrl, token, `items/${itemId}`),
+        );
         const meta = item?.media?.metadata ?? {};
         const title = meta.title ?? itemId;
         const asin = meta.asin ?? null;
@@ -630,12 +682,12 @@ ipcMain.handle(
         // Items without a comic file download the primary ebook as before.
         const comicFile = pickComicEbookFile(item);
         epubPath = path.join(tmpDir, `abs2k_${itemId}.epub`);
-        await downloadFile(
+        const ebookUrl =
           comicFile && !comicFile.primary
             ? `${serverUrl}/api/items/${itemId}/ebook/${encodeURIComponent(comicFile.ino)}`
-            : `${serverUrl}/api/items/${itemId}/ebook`,
-          apiKey,
-          epubPath,
+            : `${serverUrl}/api/items/${itemId}/ebook`;
+        await auth.withToken((token) =>
+          downloadFile(ebookUrl, token, epubPath),
         );
 
         // ABS may serve MOBI/AZW3 instead of EPUB — detect from magic bytes
@@ -1113,6 +1165,7 @@ if (!gotLock) {
   app.whenReady().then(() => {
     registerLinuxProtocol();
     loadSettings();
+    auth.schedule();
     createWindow();
     // Probe for Calibre once the renderer is ready and push the result so
     // it can show a banner immediately on startup without waiting for a transfer.

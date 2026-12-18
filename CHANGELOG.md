@@ -21,6 +21,8 @@ Versions correspond to git tags.
 - While a book is being prepared, the progress now reads "Converting for Kindle…", since not every book is turned into AZW3 any more
 
 ### Fixed
+- Signing in with SSO now keeps you signed in: the app renews your session by itself instead of saving an old login token that the server could later reject
+- If your SSO session does run out, the app tells you to sign in again instead of showing a parse error
 - Comic files no longer fail with a confusing conversion error
 - The book count for a connected Kindle now includes PDFs
 - The message shown when your server doesn't support SSO now explains how to turn it on, instead of naming an Audiobookshelf version that doesn't exist

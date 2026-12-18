@@ -23,6 +23,18 @@ contextBridge.exposeInMainWorld("api", {
 
   // OIDC auth — opens a modal browser window with the ABS OIDC flow
   startOidcLogin: (opts) => ipcRenderer.invoke("start-oidc-login", opts),
+  // The SSO access token was renewed (or a new sign-in happened).
+  onAuthTokenChanged: (callback) => {
+    const handler = (_, data) => callback(data);
+    ipcRenderer.on("auth-token-changed", handler);
+    return () => ipcRenderer.removeListener("auth-token-changed", handler);
+  },
+  // The SSO session can't be renewed: the user has to sign in again.
+  onAuthSignInRequired: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on("auth-sign-in-required", handler);
+    return () => ipcRenderer.removeListener("auth-sign-in-required", handler);
+  },
 
   // Libraries
   getLibraries: () => ipcRenderer.invoke("get-libraries"),
