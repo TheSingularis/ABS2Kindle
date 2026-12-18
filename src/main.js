@@ -46,7 +46,15 @@ const {
   readAsinFromBuffer,
   readAsinFromAzw3,
   copyToKindle,
+  resolveEbookConvert,
 } = require("./lib/kindle-transfer");
+const {
+  classifySpecialFormat,
+  pickComicEbookFile,
+  detectKcc,
+  convertComic,
+  KCC_PROFILES,
+} = require("./lib/comic");
 
 // ── Calibre detection ─────────────────────────────────────────
 /**
@@ -184,6 +192,11 @@ function registerLinuxProtocol() {
 ipcMain.handle("ping", async () => "pong");
 
 ipcMain.handle("check-calibre", async () => detectCalibre());
+
+ipcMain.handle("check-kcc", async (_, { kccPath } = {}) => {
+  const r = detectKcc(kccPath ?? settingsStore.kccPath);
+  return { found: r.found, path: r.path, profiles: KCC_PROFILES };
+});
 
 ipcMain.handle("get-settings", () => settingsStore);
 ipcMain.handle("save-settings", (_, data) => {
@@ -584,6 +597,7 @@ ipcMain.handle(
       const tmpDir = os.tmpdir();
       let epubPath = null;
       let azw3Path = null;
+      let comicTmpDir = null; // KCC output folder, removed after transfer
 
       const progress = (status, extra = {}) =>
         event.sender.send("transfer-progress", {
@@ -601,14 +615,25 @@ ipcMain.handle(
         const meta = item?.media?.metadata ?? {};
         const title = meta.title ?? itemId;
         const asin = meta.asin ?? null;
+        const author =
+          meta.authorName ??
+          (Array.isArray(meta.authors)
+            ? meta.authors.map((a) => a?.name).filter(Boolean).join(", ")
+            : "");
         const safeTitle = title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 80);
 
         // ── Step 2: download ebook to tmp ─────────────────────
         // Use itemId in filename to avoid collisions on concurrent downloads
         // of books that happen to sanitize to the same title.
+        // If the item folder holds a comic (CBZ/CBR/CB7), send that rather
+        // than the primary ebook, which ABS sets to the EPUB when both exist.
+        // Items without a comic file download the primary ebook as before.
+        const comicFile = pickComicEbookFile(item);
         epubPath = path.join(tmpDir, `abs2k_${itemId}.epub`);
         await downloadFile(
-          `${serverUrl}/api/items/${itemId}/ebook`,
+          comicFile && !comicFile.primary
+            ? `${serverUrl}/api/items/${itemId}/ebook/${encodeURIComponent(comicFile.ino)}`
+            : `${serverUrl}/api/items/${itemId}/ebook`,
           apiKey,
           epubPath,
         );
@@ -616,32 +641,89 @@ ipcMain.handle(
         // ABS may serve MOBI/AZW3 instead of EPUB — detect from magic bytes
         // and rename so Calibre picks the right input plugin.
         const ebookFmt = detectEbookFormat(epubPath);
-        if (ebookFmt === "unknown") {
-          throw new Error(
-            `Unsupported ebook format — ABS returned an unrecognised file for "${title}". Only EPUB and MOBI/AZW3 are supported.`,
+
+        // Comics and PDFs take their own path (src/lib/comic.js). For every
+        // file the EPUB/MOBI path handles, this is null and nothing below
+        // changes.
+        const special = classifySpecialFormat(epubPath, ebookFmt, {
+          expectComic: !!comicFile,
+        });
+        let outExt = "azw3";
+        let asinWritten = asin;
+
+        if (special && special.kind === "pdf") {
+          // Kindles read PDF natively — send it unchanged.
+          const pdfPath = path.join(tmpDir, `abs2k_${itemId}.pdf`);
+          fs.renameSync(epubPath, pdfPath);
+          epubPath = null;
+          azw3Path = pdfPath;
+          outExt = "pdf";
+          asinWritten = null;
+        } else if (special && special.kind === "comic") {
+          const comicPath = path.join(
+            tmpDir,
+            `abs2k_${itemId}.${special.comicExt}`,
           );
-        }
-        if (ebookFmt === "mobi") {
-          // Rename to .mobi so Calibre uses the mobi_input plugin for conversion.
-          const mobiPath = path.join(tmpDir, `abs2k_${itemId}.mobi`);
-          fs.renameSync(epubPath, mobiPath);
-          epubPath = mobiPath;
-        }
+          fs.renameSync(epubPath, comicPath);
+          epubPath = comicPath;
 
-        // ── Step 3: convert to AZW3 ──────────────────────────
-        progress("converting", { title });
-        azw3Path = path.join(tmpDir, `abs2k_${itemId}.azw3`);
-        await convertEpubToAzw3(epubPath, azw3Path);
-        fs.unlinkSync(epubPath);
-        epubPath = null;
+          progress("converting", { title });
+          const converted = await convertComic({
+            srcPath: comicPath,
+            tmpDir,
+            itemId,
+            ebookConvert: resolveEbookConvert(),
+            settings: settingsStore,
+            meta: { title, author },
+          });
+          fs.unlinkSync(epubPath);
+          epubPath = null;
+          azw3Path = converted.outPath;
+          comicTmpDir = converted.cleanupDir;
+          outExt = converted.ext;
 
-        // ── Step 4: inject real ASIN into AZW3 ───────────────
-        if (asin) {
-          injectAsinIntoAzw3(azw3Path, asin);
+          // Calibre's comic AZW3 has the same EXTH layout as its EPUB output,
+          // so the same ASIN patch applies. KCC's dual MOBI/AZW3 file is left
+          // untouched. A failed patch on a comic is not fatal.
+          asinWritten = null;
+          if (asin && converted.ext === "azw3") {
+            try {
+              injectAsinIntoAzw3(azw3Path, asin);
+              asinWritten = asin;
+            } catch (injErr) {
+              console.warn(
+                `send-to-kindle: ASIN injection skipped for comic "${title}": ${injErr.message}`,
+              );
+            }
+          }
         } else {
-          console.warn(
-            `send-to-kindle: no ASIN for "${title}" — skipping injection`,
-          );
+          if (ebookFmt === "unknown") {
+            throw new Error(
+              `Unsupported ebook format — ABS returned an unrecognised file for "${title}". Supported formats are EPUB, MOBI/AZW3, CBZ, CBR, CB7 and PDF.`,
+            );
+          }
+          if (ebookFmt === "mobi") {
+            // Rename to .mobi so Calibre uses the mobi_input plugin for conversion.
+            const mobiPath = path.join(tmpDir, `abs2k_${itemId}.mobi`);
+            fs.renameSync(epubPath, mobiPath);
+            epubPath = mobiPath;
+          }
+
+          // ── Step 3: convert to AZW3 ──────────────────────────
+          progress("converting", { title });
+          azw3Path = path.join(tmpDir, `abs2k_${itemId}.azw3`);
+          await convertEpubToAzw3(epubPath, azw3Path);
+          fs.unlinkSync(epubPath);
+          epubPath = null;
+
+          // ── Step 4: inject real ASIN into AZW3 ───────────────
+          if (asin) {
+            injectAsinIntoAzw3(azw3Path, asin);
+          } else {
+            console.warn(
+              `send-to-kindle: no ASIN for "${title}" — skipping injection`,
+            );
+          }
         }
 
         // ── Step 5: copy AZW3 to Kindle (serialised) ─────────
@@ -653,16 +735,20 @@ ipcMain.handle(
           }
           progress("copying", { title });
           const destPath = kindleDocumentsPath
-            ? path.join(kindleDocumentsPath, `${safeTitle}.azw3`)
-            : `${safeTitle}.azw3`;
+            ? path.join(kindleDocumentsPath, `${safeTitle}.${outExt}`)
+            : `${safeTitle}.${outExt}`;
           await copyToKindle(azw3Path, destPath, device);
           // Cache ASIN for Windows MTP (no direct file read possible later)
-          if (device && device.isMtpWindows && asin) {
-            asinCache[path.basename(destPath)] = asin;
+          if (device && device.isMtpWindows && asinWritten) {
+            asinCache[path.basename(destPath)] = asinWritten;
             saveAsinCache();
           }
           fs.unlinkSync(azw3Path);
           azw3Path = null;
+          if (comicTmpDir) {
+            fs.rmSync(comicTmpDir, { recursive: true, force: true });
+            comicTmpDir = null;
+          }
         });
 
         progress("done", { title });
@@ -674,6 +760,10 @@ ipcMain.handle(
         } catch (_) {}
         try {
           if (azw3Path && fs.existsSync(azw3Path)) fs.unlinkSync(azw3Path);
+        } catch (_) {}
+        try {
+          if (comicTmpDir)
+            fs.rmSync(comicTmpDir, { recursive: true, force: true });
         } catch (_) {}
 
         const isDolphinBlocking = e.message === DOLPHIN_BLOCKING_ERROR;

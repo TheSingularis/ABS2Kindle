@@ -10,7 +10,9 @@
  *   5. Transfer to Kindle via kioclient5 (KDE/kmtpd path)
  *
  * Usage:
- *   node scripts/test-transfer.js
+ *   ABS_SERVER_URL=https://abs.example.com ABS_API_KEY=<key> ABS_ITEM_ID=<item id> \
+ *     [KINDLE_KIO_URI="mtp:/Kindle Paperwhite/Internal Storage/documents"] \
+ *     node scripts/test-transfer.js
  */
 
 "use strict";
@@ -23,13 +25,23 @@ const os = require("os");
 const { execFileSync, execFile } = require("child_process");
 
 // ── Config ────────────────────────────────────────────────────
-const SERVER_URL = "https://audiobookshelf.notahomeserver.xyz/audiobookshelf";
-const API_KEY =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiIwNWE2M2EyOS02Yjg4LTQ4NzctOTYzNS02OTQzOTMxZDRiMzEiLCJ1c2VybmFtZSI6InJvb3QiLCJpYXQiOjE3Mzk4NTYwOTJ9.UUx5HQdMGISb2QNFIKd-_wBCxJK5AifYeZP5ntqCk6U";
-const ITEM_ID = "a830e860-a55a-4623-a009-e714edb26327";
+// Read from the environment so no server address or key is committed.
+const SERVER_URL = (process.env.ABS_SERVER_URL || "").replace(/\/+$/, "");
+const API_KEY = process.env.ABS_API_KEY || "";
+const ITEM_ID = process.env.ABS_ITEM_ID || "";
 
-// Detected from dbus-send: "Kindle Paperwhite" / "Internal Storage"
-const KIO_DOCUMENTS_URI = "mtp:/Kindle Paperwhite/Internal Storage/documents";
+// Detected from dbus-send, e.g. "Kindle Paperwhite" / "Internal Storage"
+const KIO_DOCUMENTS_URI =
+  process.env.KINDLE_KIO_URI ||
+  "mtp:/Kindle Paperwhite/Internal Storage/documents";
+
+if (!SERVER_URL || !API_KEY || !ITEM_ID) {
+  console.error(
+    "Set ABS_SERVER_URL, ABS_API_KEY and ABS_ITEM_ID (and optionally KINDLE_KIO_URI), e.g.\n" +
+      "  ABS_SERVER_URL=https://abs.example.com ABS_API_KEY=... ABS_ITEM_ID=... node scripts/test-transfer.js",
+  );
+  process.exit(1);
+}
 
 const WORK_DIR = path.join(os.tmpdir(), "abs2kindle_test");
 

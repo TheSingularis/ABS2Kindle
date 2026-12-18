@@ -1275,6 +1275,8 @@ async function loadSettingsIntoForm() {
     settingsForRenderer.authMethod === "oidc" ? "oidc" : "apikey";
   requestAnimationFrame(() => setAuthMethod(restoredMethod));
 
+  initComicSettings();
+
   // Check OIDC availability and update pill state.
   // Do this after rAF so setAuthMethod has already run.
   if (settingsForRenderer.serverUrl) {
@@ -1282,6 +1284,74 @@ async function loadSettingsIntoForm() {
       .checkOidcAvailable({ serverUrl: settingsForRenderer.serverUrl })
       .then((r) => setOidcPillAvailable(r.available));
   }
+}
+
+// ── Comic settings ────────────────────────────────────────────
+// Each control saves as soon as it changes.
+let comicSettingsWired = false;
+
+async function refreshKccStatus() {
+  const el = document.getElementById("kcc-status");
+  const kccPath = document.getElementById("input-kcc-path").value.trim();
+  const { found, path: foundPath } = await window.api.checkKcc({ kccPath });
+  if (found) {
+    el.textContent = `KCC found: ${foundPath}`;
+    el.className = "settings-hint ok";
+  } else if (kccPath) {
+    el.textContent = "Nothing found at that path. Comics will be converted with Calibre.";
+    el.className = "settings-hint";
+  } else {
+    el.textContent = "KCC not found. Comics will be converted with Calibre.";
+    el.className = "settings-hint";
+  }
+}
+
+async function initComicSettings() {
+  const s = settingsForRenderer;
+  const converter = document.getElementById("select-comic-converter");
+  const profile = document.getElementById("select-kcc-profile");
+  const kccPath = document.getElementById("input-kcc-path");
+  const manga = document.getElementById("chk-comic-manga");
+  const color = document.getElementById("chk-comic-color");
+
+  const { profiles } = await window.api.checkKcc({ kccPath: s.kccPath || "" });
+  if (!profile.options.length) {
+    for (const [id, label] of Object.entries(profiles || {})) {
+      const opt = document.createElement("option");
+      opt.value = id;
+      opt.textContent = label;
+      profile.appendChild(opt);
+    }
+  }
+
+  converter.value = s.comicConverter || "auto";
+  profile.value = s.kccProfile || "KPW5";
+  kccPath.value = s.kccPath || "";
+  manga.checked = !!s.comicManga;
+  color.checked = !!s.comicColor;
+  refreshKccStatus();
+
+  if (comicSettingsWired) return;
+  comicSettingsWired = true;
+
+  const save = async (data) => {
+    await window.api.saveSettings(data);
+    Object.assign(settingsForRenderer, data);
+  };
+  converter.addEventListener("change", () =>
+    save({ comicConverter: converter.value }),
+  );
+  profile.addEventListener("change", () => save({ kccProfile: profile.value }));
+  manga.addEventListener("change", () => save({ comicManga: manga.checked }));
+  color.addEventListener("change", () => save({ comicColor: color.checked }));
+  let kccPathTimer = null;
+  kccPath.addEventListener("input", () => {
+    clearTimeout(kccPathTimer);
+    kccPathTimer = setTimeout(async () => {
+      await save({ kccPath: kccPath.value.trim() });
+      refreshKccStatus();
+    }, 500);
+  });
 }
 
 window.addEventListener("DOMContentLoaded", async () => {

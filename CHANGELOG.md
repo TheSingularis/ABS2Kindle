@@ -7,6 +7,21 @@ Versions correspond to git tags.
 
 ---
 
+## [Unreleased]
+
+### Added
+- Send comics to your Kindle: CBZ, CBR and CB7 files are now converted into Kindle books automatically
+- If Kindle Comic Converter is installed, it can be used for sharper, full-screen comic pages. If it fails, the app falls back to Calibre so the comic still gets sent
+- New Comics section in Settings: choose the converter, your Kindle model, right-to-left reading for manga, and whether to keep colour
+- When a book folder has both a comic and an EPUB, the comic is the one sent
+- PDFs can now be sent to your Kindle as they are
+
+### Fixed
+- Comic files no longer fail with a confusing conversion error
+- The book count for a connected Kindle now includes PDFs
+
+---
+
 ## [v0.2.3] — 2026-03-16
 
 ### Added

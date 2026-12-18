@@ -32,6 +32,8 @@ Think knockoff iTunes for ABS → Kindle: browse the library, select audiobooks/
 | `src/preload.js`          | Exposes `window.api` to renderer via `contextBridge`                                                  |
 | `src/renderer/app.js`     | Renderer logic: navigation, settings form, library UI, Kindle sidebar, transfer progress              |
 | `src/renderer/index.html` | App shell: titlebar, sidebar, library grid, settings panel                                            |
+| `src/lib/comic.js`        | Comic/PDF support: format sniffing, picking the comic file in an item, Calibre/KCC comic conversion. Returns null for anything the EPUB/MOBI path handles |
+| `test/`                   | `npm test` — unit tests plus a regression test that runs the EPUB/MOBI path against `main` (needs Calibre) |
 | `src/renderer/style.css`  | Styles (includes `.device-busy` / `.device-busy-hint` for busy-device state)                          |
 
 ## Authentication

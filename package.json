@@ -11,7 +11,8 @@
     "start": "/run/current-system/sw/bin/electron \"$PWD\"",
     "start:windows": "electron .",
     "build:linux": "electron-builder --linux",
-    "build:win": "electron-builder --win"
+    "build:win": "electron-builder --win",
+    "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
     "electron": "^41.0.2",

@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld("api", {
   checkOidcAvailable: (opts) =>
     ipcRenderer.invoke("check-oidc-available", opts),
   checkCalibre: () => ipcRenderer.invoke("check-calibre"),
+  checkKcc: (opts) => ipcRenderer.invoke("check-kcc", opts),
   onCalibreStatus: (callback) => {
     const handler = (_, data) => callback(data);
     ipcRenderer.on("calibre-status", handler);
