@@ -7,19 +7,36 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Builds the same Velopack installer and AppImage as release.yml, so a broken
+# package shows up before a release. Keep VPK_VERSION equal to the velopack
+# version in package.json.
+
+env:
+    VPK_VERSION: 1.2.161
+
 jobs:
     build:
         strategy:
             matrix:
                 include:
                     - os: ubuntu-latest
-                      args: --linux AppImage
+                      args: --linux dir
+                      channel: linux
+                      runtime: linux-x64
+                      packDir: dist/linux-unpacked
+                      mainExe: abs2kindle
+                      icon: build/icons/512x512.png
                       artifact: abs2kindle-appimage
-                      path: dist/*.AppImage
+                      path: releases/*.AppImage
                     - os: windows-latest
-                      args: --win
+                      args: --win dir
+                      channel: win
+                      runtime: win-x64
+                      packDir: dist/win-unpacked
+                      mainExe: ABS2Kindle.exe
+                      icon: build/icon.ico
                       artifact: abs2kindle-exe
-                      path: dist/*.exe
+                      path: releases/*-Setup.exe
 
         runs-on: ${{ matrix.os }}
 
@@ -33,6 +50,13 @@ jobs:
               with:
                   node-version: 22
 
+            - uses: actions/setup-dotnet@v4
+              with:
+                  dotnet-version: 8.0.x
+
+            - name: Install vpk
+              run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
+
             - name: Cache electron
               uses: actions/cache@v4
               with:
@@ -44,8 +68,28 @@ jobs:
             - name: Install dependencies
               run: npm ci
 
+            - name: Install system dependencies (Linux)
+              if: runner.os == 'Linux'
+              run: sudo apt-get install -y squashfs-tools zstd
+
             - name: Build
               run: npx electron-builder ${{ matrix.args }} --publish never
+
+            - name: Pack with Velopack
+              shell: bash
+              run: >
+                  vpk pack
+                  --packId ABS2Kindle
+                  --packVersion "$(node -p "require('./package.json').version")"
+                  --packTitle ABS2Kindle
+                  --packAuthors TheSingularis
+                  --packDir ${{ matrix.packDir }}
+                  --mainExe ${{ matrix.mainExe }}
+                  --icon ${{ matrix.icon }}
+                  --runtime ${{ matrix.runtime }}
+                  --channel ${{ matrix.channel }}
+                  --delta None
+                  --outputDir releases
 
             - name: Upload artifact
               uses: actions/upload-artifact@v4

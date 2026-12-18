@@ -36,6 +36,16 @@ contextBridge.exposeInMainWorld("api", {
     return () => ipcRenderer.removeListener("auth-sign-in-required", handler);
   },
 
+  // Updates
+  getUpdateState: () => ipcRenderer.invoke("get-update-state"),
+  checkForUpdates: () => ipcRenderer.invoke("check-for-updates"),
+  restartToUpdate: () => ipcRenderer.invoke("restart-to-update"),
+  onUpdateState: (callback) => {
+    const handler = (_, data) => callback(data);
+    ipcRenderer.on("update-state", handler);
+    return () => ipcRenderer.removeListener("update-state", handler);
+  },
+
   // Libraries
   getLibraries: () => ipcRenderer.invoke("get-libraries"),
   getBooks: (opts) => ipcRenderer.invoke("get-books", opts),

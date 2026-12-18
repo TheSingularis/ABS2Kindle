@@ -42,6 +42,12 @@
                 <line x1="12" y1="9" x2="12" y2="13" />
                 <line x1="12" y1="17" x2="12.01" y2="17" />
             </symbol>
+            <!-- info -->
+            <symbol id="icon-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="16" x2="12" y2="12" />
+                <line x1="12" y1="8" x2="12.01" y2="8" />
+            </symbol>
             <!-- check -->
             <symbol id="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="20 6 9 17 4 12" />
@@ -148,6 +154,12 @@
 
                     <div class="sidebar-section" id="settings-section">
                         <div class="sidebar-label">System</div>
+                        <!-- Shown when a new version is ready or available -->
+                        <div class="sidebar-item update-nav hidden" id="nav-update" role="button">
+                            <svg class="icon">
+                                <use href="#icon-download" />
+                            </svg> <span id="nav-update-label">Update ready</span>
+                        </div>
                         <div class="sidebar-item" id="nav-settings">
                             <svg class="icon">
                                 <use href="#icon-settings" />
@@ -224,8 +236,15 @@
                             </div>
                         </div>
 
+                        <h2 class="settings-title">Settings</h2>
+                        <div class="settings-tabs" id="settings-tabs" role="tablist">
+                            <button class="settings-tab active" role="tab" data-tab="server" aria-selected="true">Server</button>
+                            <button class="settings-tab" role="tab" data-tab="comics" aria-selected="false">Comics</button>
+                            <button class="settings-tab" role="tab" data-tab="updates" aria-selected="false">Updates</button>
+                        </div>
+
                         <div id="settings-form">
-                            <h2>Server Settings</h2>
+                          <div class="settings-panel" id="settings-panel-server" role="tabpanel">
 
                             <label>Server URL
                                 <div class="url-input-wrap">
@@ -276,9 +295,25 @@
                                 </div>
                             </div>
 
-                            <!-- Comics -->
-                            <h2 class="settings-section-heading">Comics</h2>
+                          </div>
+
+                          <!-- Comics -->
+                          <div class="settings-panel hidden" id="settings-panel-comics" role="tabpanel">
                             <p class="settings-hint">CBZ, CBR and CB7 comics are converted for your Kindle with Calibre. If Kindle Comic Converter (KCC) is installed, it can be used instead for sharper, full-screen pages. PDFs are sent as they are.</p>
+
+                            <!-- KCC missing banner: a suggestion, or a warning when KCC is required -->
+                            <div id="kcc-banner" class="calibre-banner neutral hidden">
+                                <svg class="icon calibre-banner-icon"><use id="kcc-banner-icon" href="#icon-info" /></svg>
+                                <div class="calibre-banner-body">
+                                    <strong>Kindle Comic Converter (KCC) is not installed.</strong>
+                                    <span id="kcc-banner-text">Comics are still sent, converted with Calibre. Install KCC's command-line tool, <code>kcc-c2e</code>, for sharper, full-screen comic pages.</span>
+                                    <a href="https://github.com/ciromattia/kcc/wiki/Installation" target="_blank">
+                                        How to install KCC
+                                        <svg class="icon" style="width:11px;height:11px;vertical-align:-1px"><use href="#icon-external-link" /></svg>
+                                    </a>
+                                    <span class="calibre-banner-hint">If ABS2Kindle doesn't find it after you install it, enter its location in the KCC command path setting below.</span>
+                                </div>
+                            </div>
 
                             <label>Comic converter
                                 <select id="select-comic-converter" class="settings-select">
@@ -305,6 +340,28 @@
                                 <input type="checkbox" id="chk-comic-color" />
                                 <span>Keep colour (for colour Kindles)</span>
                             </label>
+
+                          </div>
+
+                          <!-- Updates -->
+                          <div class="settings-panel hidden" id="settings-panel-updates" role="tabpanel">
+                            <p class="settings-hint" id="update-version-hint"></p>
+
+                            <label class="checkbox-row">
+                                <input type="checkbox" id="chk-auto-update" />
+                                <span>Check for updates automatically</span>
+                            </label>
+
+                            <div class="form-row">
+                                <button id="btn-check-updates" class="secondary">Check for Updates</button>
+                                <button id="btn-restart-update" class="hidden">Restart to Update</button>
+                                <a id="link-update-download" class="update-link hidden" href="#" target="_blank">
+                                    Download
+                                    <svg class="icon" style="width:11px;height:11px;vertical-align:-1px"><use href="#icon-external-link" /></svg>
+                                </a>
+                            </div>
+                            <span id="update-status" class="settings-hint"></span>
+                          </div>
 
                         </div>
                     </div>

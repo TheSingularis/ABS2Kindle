@@ -72,6 +72,31 @@ document.getElementById("nav-settings").addEventListener("click", () => {
   });
 });
 
+// ── Settings tabs ─────────────────────────────────────────────
+// Server, Comics and Updates each have a tab; the last one picked stays
+// open when Settings is shown again.
+function showSettingsTab(name) {
+  document.querySelectorAll(".settings-tab").forEach((tab) => {
+    const on = tab.dataset.tab === name;
+    tab.classList.toggle("active", on);
+    tab.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  document.querySelectorAll(".settings-panel").forEach((panel) => {
+    panel.classList.toggle("hidden", panel.id !== `settings-panel-${name}`);
+  });
+  if (name === "server") {
+    // The pill slider needs layout to measure its buttons.
+    requestAnimationFrame(() => {
+      const active = document.querySelector(".auth-pill-btn.active");
+      if (active) positionPillSlider(active);
+    });
+  }
+}
+
+document.querySelectorAll(".settings-tab").forEach((tab) =>
+  tab.addEventListener("click", () => showSettingsTab(tab.dataset.tab)),
+);
+
 // ── Kindle Detection ──────────────────────────────────────────
 let detectedKindles = [];
 let selectedKindle = null;
@@ -1286,19 +1311,42 @@ async function loadSettingsIntoForm() {
 // Each control saves as soon as it changes.
 let comicSettingsWired = false;
 
+// Set once the Settings nav warning exists; marks it when comics are set to
+// KCC only and KCC can't be found, because sending a comic would then fail.
+let onKccRequiredMissing = null;
+
+// KCC is optional, so a missing KCC is a suggestion, unless the converter
+// is "KCC only", where it is a problem.
+function setKccBanner(found) {
+  const required =
+    document.getElementById("select-comic-converter").value === "kcc";
+  const banner = document.getElementById("kcc-banner");
+  banner.classList.toggle("hidden", found);
+  banner.classList.toggle("neutral", !required);
+  document
+    .getElementById("kcc-banner-icon")
+    .setAttribute("href", required ? "#icon-alert" : "#icon-info");
+  document.getElementById("kcc-banner-text").innerHTML = required
+    ? "Comics are set to use KCC only, so sending a comic will fail. Install KCC's command-line tool, <code>kcc-c2e</code>, or choose another comic converter."
+    : "Comics are still sent, converted with Calibre. Install KCC's command-line tool, <code>kcc-c2e</code>, for sharper, full-screen comic pages.";
+  onKccRequiredMissing?.(required && !found);
+}
+
 async function refreshKccStatus() {
   const el = document.getElementById("kcc-status");
   const kccPath = document.getElementById("input-kcc-path").value.trim();
   const { found, path: foundPath } = await window.api.checkKcc({ kccPath });
+  setKccBanner(found);
   if (found) {
     el.textContent = `KCC found: ${foundPath}`;
     el.className = "settings-hint ok";
   } else if (kccPath) {
-    el.textContent = "Nothing found at that path. Comics will be converted with Calibre.";
+    el.textContent = "Nothing found at the KCC command path.";
     el.className = "settings-hint";
   } else {
-    el.textContent = "KCC not found. Comics will be converted with Calibre.";
-    el.className = "settings-hint";
+    // The banner above says KCC is missing and what happens instead.
+    el.textContent = "";
+    el.className = "settings-hint hidden";
   }
 }
 
@@ -1334,9 +1382,10 @@ async function initComicSettings() {
     await window.api.saveSettings(data);
     Object.assign(settingsForRenderer, data);
   };
-  converter.addEventListener("change", () =>
-    save({ comicConverter: converter.value }),
-  );
+  converter.addEventListener("change", () => {
+    save({ comicConverter: converter.value });
+    refreshKccStatus();
+  });
   profile.addEventListener("change", () => save({ kccProfile: profile.value }));
   manga.addEventListener("change", () => save({ comicManga: manga.checked }));
   color.addEventListener("change", () => save({ comicColor: color.checked }));
@@ -1350,9 +1399,97 @@ async function initComicSettings() {
   });
 }
 
+// ── Updates ─────────────────────────────────────────────────
+// Velopack builds (Windows installer, AppImage) download updates by
+// themselves and show "Restart to Update". Other builds only link to the
+// release page. Development runs show the version and nothing else.
+function renderUpdateState(st) {
+  if (!st) return;
+  const hint = document.getElementById("update-version-hint");
+  const status = document.getElementById("update-status");
+  const checkBtn = document.getElementById("btn-check-updates");
+  const restartBtn = document.getElementById("btn-restart-update");
+  const link = document.getElementById("link-update-download");
+  const nav = document.getElementById("nav-update");
+  const navLabel = document.getElementById("nav-update-label");
+
+  const auto = document.getElementById("chk-auto-update").closest("label");
+  if (st.mode === "off") {
+    hint.textContent = `Version ${st.currentVersion}. Updates are turned off in development builds.`;
+    checkBtn.closest(".form-row").classList.add("hidden");
+    auto.classList.add("hidden");
+    return;
+  }
+  hint.textContent =
+    st.mode === "velopack"
+      ? `Version ${st.currentVersion}. New versions download in the background and install when you restart ABS2Kindle.`
+      : `Version ${st.currentVersion}. This copy can't update itself. When a new version is out, download it from the releases page.`;
+
+  const busy = st.status === "checking" || st.status === "downloading";
+  checkBtn.disabled = busy;
+  restartBtn.classList.toggle("hidden", st.status !== "ready");
+  link.classList.toggle("hidden", st.status !== "available");
+  if (st.url) link.href = st.url;
+
+  const messages = {
+    idle: "",
+    checking: "Checking for updates…",
+    "up-to-date": "ABS2Kindle is up to date.",
+    downloading: `Downloading version ${st.version}… ${Math.round(st.progress || 0)}%`,
+    ready: `Version ${st.version} is ready. Restart ABS2Kindle to finish updating.`,
+    available: `Version ${st.version} is available.`,
+    error: `Couldn't check for updates: ${st.error}`,
+  };
+  status.textContent = messages[st.status] || "";
+  status.className =
+    st.status === "ready" || st.status === "available"
+      ? "settings-hint ok"
+      : "settings-hint";
+
+  const showNav = st.status === "ready" || st.status === "available";
+  nav.classList.toggle("hidden", !showNav);
+  navLabel.textContent =
+    st.status === "ready" ? "Update ready" : "Update available";
+}
+
+async function initUpdates() {
+  const chk = document.getElementById("chk-auto-update");
+  chk.checked = settingsForRenderer.autoCheckUpdates !== false;
+  chk.addEventListener("change", async () => {
+    await window.api.saveSettings({ autoCheckUpdates: chk.checked });
+    settingsForRenderer.autoCheckUpdates = chk.checked;
+  });
+
+  document
+    .getElementById("btn-check-updates")
+    .addEventListener("click", () => window.api.checkForUpdates());
+
+  document
+    .getElementById("btn-restart-update")
+    .addEventListener("click", async () => {
+      const res = await window.api.restartToUpdate();
+      if (!res.ok) {
+        const status = document.getElementById("update-status");
+        status.textContent = res.error;
+        status.className = "settings-hint";
+      }
+    });
+
+  document
+    .getElementById("nav-update")
+    .addEventListener("click", () => {
+      document.getElementById("nav-settings").click();
+      showSettingsTab("updates");
+    });
+
+  window.api.onUpdateState(renderUpdateState);
+  renderUpdateState(await window.api.getUpdateState());
+}
+
 window.addEventListener("DOMContentLoaded", async () => {
   await initSettings();
   loadSettingsIntoForm();
+  initUpdates();
   // An expired SSO session still loads, so the library shows why it can't.
   const hasSsoSession =
     settingsForRenderer.authMethod === "oidc" &&
@@ -1377,6 +1514,10 @@ window.addEventListener("DOMContentLoaded", async () => {
       .getElementById("nav-settings")
       .classList.toggle("has-warnings", configWarnings.size > 0);
   }
+
+  // KCC set as the only comic converter but not installed.
+  onKccRequiredMissing = (missing) => setConfigWarning("kcc", missing);
+  refreshKccStatus();
 
   // ── SSO session ─────────────────────────────────────────────
   // Covers use the access token in their URL, so keep it current.

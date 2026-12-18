@@ -32,13 +32,27 @@
         "rpm",
         "pacman"
       ],
-      "icon": "build/icons"
+      "icon": "build/icons",
+      "files": [
+        "src/**/*",
+        "!node_modules/velopack/lib/native/*{win,osx}*"
+      ]
     },
     "win": {
       "target": [
         "nsis"
       ],
-      "icon": "build/icon.ico"
-    }
+      "icon": "build/icon.ico",
+      "files": [
+        "src/**/*",
+        "!node_modules/velopack/lib/native/*{linux,osx}*"
+      ]
+    },
+    "asarUnpack": [
+      "node_modules/velopack/**"
+    ]
+  },
+  "dependencies": {
+    "velopack": "1.2.161"
   }
 }
