@@ -114,7 +114,7 @@ Versions correspond to git tags.
 - In-place ASIN injection into AZW3 EXTH header (enables Whispersync / library matching on device)
 - List books currently on Kindle Documents folder
 - Delete a book from the Kindle directly from the app
-- Custom frameless window with titlebar (minimize / maximize / close)
+- Custom frameless window with titlebar (minimise / maximise / close)
 - Settings panel: server URL + API key, connection test button
 - Linux protocol handler (`abs2kindle://`) registered via `.desktop` file
 

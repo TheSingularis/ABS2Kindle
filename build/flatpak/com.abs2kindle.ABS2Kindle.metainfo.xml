@@ -16,7 +16,7 @@
       your Kindle shows the right cover.
     </p>
     <p>
-      ABS2Kindle is an independent project. It is not created or endorsed by Amazon
+      ABS2Kindle is an independent project. It is not affiliated with, created or endorsed by Amazon
       or the Audiobookshelf project. Kindle is a trademark of Amazon.com, Inc. or its affiliates.
     </p>
     <p>Features:</p>
@@ -43,7 +43,7 @@
     <release version="0.1.0" date="2026-03-14">
       <description>
         <p>Initial release featuring transfer progress overlay, concurrent transfers,
-        Home view with personalized shelves, ASIN and on-Kindle badges, and search
+        Home view with personalised shelves, ASIN and on-Kindle badges, and search
         preservation across library refreshes.</p>
       </description>
     </release>

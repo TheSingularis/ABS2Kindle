@@ -29,6 +29,7 @@ ABS2Kindle is a desktop app for Linux and Windows. Pick books from your Audioboo
 - [Troubleshooting](#troubleshooting)
 - [Building from source](#building-from-source)
 - [Credits](#credits)
+- [Licence](#licence)
 
 ## Features
 
@@ -273,6 +274,10 @@ Pushes and pull requests build an AppImage and a Windows installer in GitHub Act
 
 See [CHANGELOG.md](CHANGELOG.md) for what's changed in each version.
 
+## Licence
+
+ABS2Kindle is released under the [MIT licence](LICENSE).
+
 ---
 
-ABS2Kindle is an independent project. It is not created or endorsed by Amazon or the Audiobookshelf project. Kindle is a trademark of Amazon.com, Inc. or its affiliates.
+ABS2Kindle is an independent project. It is not affiliated with, created or endorsed by Amazon or the Audiobookshelf project. Kindle is a trademark of Amazon.com, Inc. or its affiliates.
