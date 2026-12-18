@@ -15,10 +15,23 @@ Versions correspond to git tags.
 - New Comics section in Settings: choose the converter, your Kindle model, right-to-left reading for manga, and whether to keep colour
 - When a book folder has both a comic and an EPUB, the comic is the one sent
 - PDFs can now be sent to your Kindle as they are
+- The README has been rewritten with screenshots, a settings guide and troubleshooting tips
+
+### Changed
+- While a book is being prepared, the progress now reads "Converting for Kindle…", since not every book is turned into AZW3 any more
 
 ### Fixed
 - Comic files no longer fail with a confusing conversion error
 - The book count for a connected Kindle now includes PDFs
+- The message shown when your server doesn't support SSO now explains how to turn it on, instead of naming an Audiobookshelf version that doesn't exist
+- The "device busy" hint no longer points to setup steps that aren't in the README
+
+---
+
+## [v0.2.4] — 2026-07-22
+
+### Changed
+- Behind the scenes only: new builds are now produced automatically for every change. Nothing in the app itself changed in this version
 
 ---
 
@@ -86,7 +99,7 @@ Versions correspond to git tags.
 ## [v0.0.2] — 2026-03-13
 
 ### Added
-- OIDC / SSO authentication support (experimental; superseded by API-key-only auth in later releases)
+- Sign in with OIDC / SSO, as an alternative to an API key
 
 ---
 
@@ -101,12 +114,14 @@ Versions correspond to git tags.
 - In-place ASIN injection into AZW3 EXTH header (enables Whispersync / library matching on device)
 - List books currently on Kindle Documents folder
 - Delete a book from the Kindle directly from the app
-- Custom frameless window with titlebar (minimize / maximize / close)
+- Custom frameless window with titlebar (minimise / maximise / close)
 - Settings panel: server URL + API key, connection test button
 - Linux protocol handler (`abs2kindle://`) registered via `.desktop` file
 
 ---
 
+[Unreleased]: https://github.com/TheSingularis/ABS2Kindle/compare/v0.2.4...HEAD
+[v0.2.4]: https://github.com/TheSingularis/ABS2Kindle/releases/tag/v0.2.4
 [v0.2.3]: https://github.com/TheSingularis/ABS2Kindle/releases/tag/v0.2.3
 [v0.2.2]: https://github.com/TheSingularis/ABS2Kindle/releases/tag/v0.2.2
 [v0.2.1]: https://github.com/TheSingularis/ABS2Kindle/releases/tag/v0.2.1

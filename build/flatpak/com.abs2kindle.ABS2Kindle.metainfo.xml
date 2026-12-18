@@ -10,18 +10,23 @@
 
   <description>
     <p>
-      ABS2Kindle connects your Audiobookshelf server to a connected Kindle device.
-      Browse your library, select ebooks, and send them directly to your Kindle —
-      automatically converting EPUB to AZW3 via Calibre and injecting the correct
-      ASIN so Whispersync works.
+      ABS2Kindle connects your Audiobookshelf server to a Kindle plugged in over USB.
+      Browse your library, select ebooks or comics, and send them straight to your
+      Kindle. Books are converted with Calibre and tagged with their Amazon ASIN, so
+      your Kindle shows the right cover.
+    </p>
+    <p>
+      ABS2Kindle is an independent project. It is not affiliated with, created or endorsed by Amazon
+      or the Audiobookshelf project. Kindle is a trademark of Amazon.com, Inc. or its affiliates.
     </p>
     <p>Features:</p>
     <ul>
-      <li>Browse Audiobookshelf libraries and Home shelves</li>
-      <li>Auto-detects connected Kindle devices (KDE/kmtpd, GNOME/GVFS, jmtpfs)</li>
-      <li>Converts EPUB → AZW3 with ASIN injection for Whispersync</li>
-      <li>Transfer progress overlay with per-book status</li>
-      <li>Shows which books are already on the device</li>
+      <li>Browse your Audiobookshelf library and Home shelves, with search, sort and filters</li>
+      <li>Finds connected Kindles on KDE Plasma, GNOME and other desktops</li>
+      <li>Converts EPUB and MOBI to AZW3 and adds the book's ASIN for the right cover</li>
+      <li>Sends comics (CBZ, CBR, CB7), using Kindle Comic Converter when installed</li>
+      <li>Sends PDFs as they are</li>
+      <li>Shows progress for each book, and which books are already on your Kindle</li>
     </ul>
   </description>
 
@@ -38,7 +43,7 @@
     <release version="0.1.0" date="2026-03-14">
       <description>
         <p>Initial release featuring transfer progress overlay, concurrent transfers,
-        Home view with personalized shelves, ASIN and on-Kindle badges, and search
+        Home view with personalised shelves, ASIN and on-Kindle badges, and search
         preservation across library refreshes.</p>
       </description>
     </release>
