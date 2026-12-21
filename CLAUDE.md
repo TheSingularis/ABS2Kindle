@@ -49,7 +49,8 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
 | `build/flatpak/` | Flatpak manifest, `.desktop` file, metainfo, icon. Not usable yet: Calibre isn't reachable from the sandbox |
-| `.github/workflows/` | `build.yml` (Velopack AppImage + Windows Setup.exe on push to main and PRs), `upgrade-test.yml` (old Windows install → new installer), `release.yml` (on `vX.Y` / `vX.Y.Z` tags), `cleanup-storage.yml` |
+| `build/winget/` | winget manifests for the first submission, and how to submit. `release.yml` submits later versions |
+| `.github/workflows/` | `build.yml` (Velopack AppImage + Windows Setup.exe on push to main and PRs), `upgrade-test.yml` (old Windows install → new installer), `winget.yml` (tests the winget manifests; submits the first version when run by hand), `release.yml` (on `vX.Y` / `vX.Y.Z` tags), `cleanup-storage.yml` |
 
 ## Settings
 

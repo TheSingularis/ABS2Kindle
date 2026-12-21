@@ -173,3 +173,45 @@ jobs:
                   prerelease: false
                   make_latest: true
                   name: ${{ steps.notes.outputs.name }}
+
+    # Offers the new version to winget as a pull request on
+    # microsoft/winget-pkgs. Skipped until the WINGET_TOKEN secret exists and
+    # winget has accepted the first version. See build/winget/README.md.
+    winget:
+        needs: release
+        runs-on: windows-latest
+
+        permissions:
+            contents: read
+
+        steps:
+            - name: Submit the new version to winget
+              shell: pwsh
+              env:
+                  # wingetcreate reads the token from this variable.
+                  WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+                  TAG: ${{ github.ref_name }}
+                  REPO: ${{ github.repository }}
+                  PACKAGE_ID: TheSingularis.ABS2Kindle
+              run: |
+                  if (-not $env:WINGET_CREATE_GITHUB_TOKEN) {
+                    Write-Host "::notice::No WINGET_TOKEN secret, so this version wasn't submitted to winget."
+                    exit 0
+                  }
+                  $listing = "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/t/TheSingularis/ABS2Kindle"
+                  $headers = @{ Authorization = "Bearer $env:WINGET_CREATE_GITHUB_TOKEN" }
+                  $found = Invoke-WebRequest $listing -Headers $headers -SkipHttpErrorCheck
+                  if ($found.StatusCode -eq 404) {
+                    Write-Host "::notice::ABS2Kindle isn't on winget yet, so this version wasn't submitted."
+                    exit 0
+                  }
+                  if ($found.StatusCode -ne 200) { throw "Couldn't look up the winget listing (HTTP $($found.StatusCode))" }
+
+                  Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+                  .\wingetcreate.exe update $env:PACKAGE_ID `
+                    --version $env:TAG.TrimStart('v') `
+                    --urls "https://github.com/$env:REPO/releases/download/$env:TAG/ABS2Kindle-win-Setup.exe|x64" `
+                    --release-notes-url "https://github.com/$env:REPO/releases/tag/$env:TAG" `
+                    --release-date (Get-Date -Format 'yyyy-MM-dd') `
+                    --submit --no-open
+                  if ($LASTEXITCODE) { throw "wingetcreate failed ($LASTEXITCODE)" }

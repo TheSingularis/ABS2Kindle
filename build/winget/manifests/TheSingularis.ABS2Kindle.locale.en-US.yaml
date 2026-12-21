@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+
+PackageIdentifier: TheSingularis.ABS2Kindle
+PackageVersion: 0.2.5
+PackageLocale: en-US
+Publisher: TheSingularis
+PublisherUrl: https://github.com/TheSingularis
+PublisherSupportUrl: https://github.com/TheSingularis/ABS2Kindle/issues
+PackageName: ABS2Kindle
+PackageUrl: https://github.com/TheSingularis/ABS2Kindle
+License: MIT
+LicenseUrl: https://github.com/TheSingularis/ABS2Kindle/blob/main/LICENSE
+ShortDescription: Send ebooks, comics and PDFs from an Audiobookshelf server to a Kindle over USB.
+Description: |-
+  ABS2Kindle sends ebooks, comics and PDFs from your Audiobookshelf server to a Kindle plugged in over USB. It downloads each book, converts it to a Kindle format with Calibre, adds the book's ASIN so the Kindle can show its cover, and copies it to the device.
+  Calibre is required and is installed separately.
+  ABS2Kindle is not affiliated with or endorsed by Amazon or the Audiobookshelf project.
+Moniker: abs2kindle
+Tags:
+- audiobookshelf
+- azw3
+- calibre
+- comics
+- ebook
+- epub
+- kindle
+ReleaseNotesUrl: https://github.com/TheSingularis/ABS2Kindle/releases/tag/v0.2.5
+InstallationNotes: 'ABS2Kindle needs Calibre to convert books. If you do not have it, run: winget install calibre.calibre'
+ManifestType: defaultLocale
+ManifestVersion: 1.28.0
