@@ -11,6 +11,8 @@
 
 Microsoft's checks run on the pull request, then a moderator reviews it. If a check fails, the pull request gets a label; the [failure guide](https://github.com/microsoft/winget-pkgs/blob/master/doc/ValidationFailureGuide.md) explains each one. A pull request that waits 10 days for an answer from you is closed.
 
+`winget install --manifest` shows a SmartScreen warning because the installer isn't signed and winget doesn't trust local manifests. winget marks installers from its own catalogue as trusted, so people installing from there shouldn't see it.
+
 ## Later versions
 
 The `winget` job in `release.yml` opens a pull request for each new tag. It does nothing until `WINGET_TOKEN` exists and the first version is on winget. If the token has expired, only that job fails; the release itself is already published.

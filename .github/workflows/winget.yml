@@ -28,11 +28,7 @@ env:
 jobs:
     test:
         runs-on: windows-latest
-        timeout-minutes: 10
-        strategy:
-            fail-fast: false
-            matrix:
-                variant: [asis, nolog, nozone]
+        timeout-minutes: 15
 
         steps:
             - uses: actions/checkout@v4
@@ -53,22 +49,35 @@ jobs:
                   winget validate --manifest $env:MANIFESTS --disable-interactivity
                   if ($LASTEXITCODE) { throw "winget validate failed ($LASTEXITCODE)" }
 
-            - name: Diagnose
+            # winget marks downloads from its own catalogue as trusted, but not
+            # ones from a local manifest. SmartScreen then stops the unsigned
+            # installer with a dialog nobody can click here, so skip that check.
+            - name: Install, then install again over the top
+              shell: pwsh
+              env:
+                  SEE_MASK_NOZONECHECKS: '1'
+              run: |
+                  $version = (Select-String -Path "$env:MANIFESTS\$env:PACKAGE_ID.yaml" -Pattern '^PackageVersion:\s*(\S+)').Matches[0].Groups[1].Value
+                  $exe = "$env:LOCALAPPDATA\ABS2Kindle\current\ABS2Kindle.exe"
+                  $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ABS2Kindle'
+                  foreach ($extra in @(@(), @('--force'))) {
+                    winget install --manifest $env:MANIFESTS --silent --accept-package-agreements --accept-source-agreements --disable-interactivity @extra
+                    if ($LASTEXITCODE) { throw "winget install $extra failed ($LASTEXITCODE)" }
+                    if (-not (Test-Path $exe)) { throw "not installed at $exe" }
+                    $entry = Get-ItemProperty $key
+                    $entry | Select-Object DisplayName, DisplayVersion, Publisher, QuietUninstallString | Format-List
+                    if ($entry.DisplayVersion -ne $version) { throw "Apps entry says $($entry.DisplayVersion), manifest says $version" }
+                  }
+
+            - name: Uninstall
               shell: pwsh
               run: |
-                  if ('${{ matrix.variant }}' -eq 'nolog') {
-                    $f = "$env:MANIFESTS\$env:PACKAGE_ID.installer.yaml"
-                    (Get-Content $f) | Where-Object { $_ -notmatch '--log' } | Set-Content $f
-                  }
-                  if ('${{ matrix.variant }}' -eq 'nozone') { $env:SEE_MASK_NOZONECHECKS = '1' }
-                  $p = Start-Process winget -ArgumentList "install --manifest $env:MANIFESTS --silent --accept-package-agreements --accept-source-agreements --disable-interactivity --verbose-logs" -NoNewWindow -PassThru
-                  $done = $p.WaitForExit(100000)
-                  Write-Host "finished: $done exit: $($p.ExitCode)"
-                  Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'winget|setup|ABS2|consent|smartscreen|TheSing|Update|rundll|powershell' } | Select-Object ProcessId, ParentProcessId, Name, CommandLine | Format-List
-                  Get-Process | Where-Object MainWindowTitle | Select-Object Id, Name, MainWindowTitle | Format-Table -AutoSize
-                  Get-ChildItem "$env:LOCALAPPDATA\ABS2Kindle" -ErrorAction SilentlyContinue | Format-Table
-                  Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_*\LocalState\DiagOutputDir\*" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 3 | ForEach-Object { "--- $($_.Name)"; Get-Content $_ -Tail 40 }
-                  if (-not $done) { exit 1 }
+                  winget uninstall --manifest $env:MANIFESTS --silent --accept-source-agreements --disable-interactivity
+                  if ($LASTEXITCODE) { throw "winget uninstall failed ($LASTEXITCODE)" }
+                  Start-Sleep 5
+                  if (Test-Path "$env:LOCALAPPDATA\ABS2Kindle\current\ABS2Kindle.exe") { throw "app still installed" }
+                  if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ABS2Kindle') { throw "Apps entry still there" }
+                  Write-Host "winget install and uninstall OK"
 
     submit:
         needs: test
