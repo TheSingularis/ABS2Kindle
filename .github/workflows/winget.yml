@@ -32,10 +32,18 @@ jobs:
         steps:
             - uses: actions/checkout@v4
 
+            # The runner's own winget (1.11) predates the 1.28 manifest schema
+            # that winget-pkgs asks for, and warns about its schema headers.
+            - name: Update winget
+              shell: pwsh
+              run: |
+                  Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser
+                  Repair-WinGetPackageManager -Latest -Force
+                  winget --version
+
             - name: Validate the manifests
               shell: pwsh
               run: |
-                  winget --version
                   winget settings --enable LocalManifestFiles
                   winget validate --manifest $env:MANIFESTS --disable-interactivity
                   if ($LASTEXITCODE) { throw "winget validate failed ($LASTEXITCODE)" }
