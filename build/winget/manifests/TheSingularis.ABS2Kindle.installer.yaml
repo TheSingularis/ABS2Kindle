@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: TheSingularis.ABS2Kindle
+PackageVersion: 0.2.5
+Platform:
+- Windows.Desktop
+MinimumOSVersion: 10.0.0.0
+InstallerType: exe
+Scope: user
+InstallModes:
+- interactive
+- silent
+InstallerSwitches:
+  Silent: --silent
+  SilentWithProgress: --silent
+  InstallLocation: --installto "<INSTALLPATH>"
+  Log: --log "<LOGPATH>"
+UpgradeBehavior: install
+RequireExplicitUpgrade: true
+ProductCode: ABS2Kindle
+ReleaseDate: 2026-12-18
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/TheSingularis/ABS2Kindle/releases/download/v0.2.5/ABS2Kindle-win-Setup.exe
+  InstallerSha256: C1C60A6C2A69FB23C4ECDB5495D07C9E4DD011A6910AD0245BBCE5D9C7D0FDB8
+ManifestType: installer
+ManifestVersion: 1.28.0

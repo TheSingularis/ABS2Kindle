@@ -1,0 +1,86 @@
+name: winget
+
+# Checks the winget manifests in build/winget/manifests by installing and
+# uninstalling ABS2Kindle with winget itself. Run by hand with "submit"
+# ticked, it then opens the pull request that adds ABS2Kindle to
+# microsoft/winget-pkgs. Later versions are submitted by release.yml.
+# See build/winget/README.md.
+
+on:
+  pull_request:
+    paths:
+      - 'build/winget/**'
+      - '.github/workflows/winget.yml'
+  workflow_dispatch:
+    inputs:
+      submit:
+        description: Open the pull request on microsoft/winget-pkgs
+        type: boolean
+        default: false
+
+permissions:
+    contents: read
+
+env:
+    MANIFESTS: build\winget\manifests
+    PACKAGE_ID: TheSingularis.ABS2Kindle
+
+jobs:
+    test:
+        runs-on: windows-latest
+
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Validate the manifests
+              shell: pwsh
+              run: |
+                  winget --version
+                  winget settings --enable LocalManifestFiles
+                  winget validate --manifest $env:MANIFESTS --disable-interactivity
+                  if ($LASTEXITCODE) { throw "winget validate failed ($LASTEXITCODE)" }
+
+            - name: Install, then install again over the top
+              shell: pwsh
+              run: |
+                  $version = (Select-String -Path "$env:MANIFESTS\$env:PACKAGE_ID.yaml" -Pattern '^PackageVersion:\s*(\S+)').Matches[0].Groups[1].Value
+                  $exe = "$env:LOCALAPPDATA\ABS2Kindle\current\ABS2Kindle.exe"
+                  $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ABS2Kindle'
+                  foreach ($extra in @(@(), @('--force'))) {
+                    winget install --manifest $env:MANIFESTS --silent --accept-package-agreements --accept-source-agreements --disable-interactivity @extra
+                    if ($LASTEXITCODE) { throw "winget install $extra failed ($LASTEXITCODE)" }
+                    if (-not (Test-Path $exe)) { throw "not installed at $exe" }
+                    $entry = Get-ItemProperty $key
+                    $entry | Select-Object DisplayName, DisplayVersion, Publisher, QuietUninstallString | Format-List
+                    if ($entry.DisplayVersion -ne $version) { throw "Apps entry says $($entry.DisplayVersion), manifest says $version" }
+                  }
+
+            - name: Uninstall
+              shell: pwsh
+              run: |
+                  winget uninstall --manifest $env:MANIFESTS --silent --accept-source-agreements --disable-interactivity
+                  if ($LASTEXITCODE) { throw "winget uninstall failed ($LASTEXITCODE)" }
+                  Start-Sleep 5
+                  if (Test-Path "$env:LOCALAPPDATA\ABS2Kindle\current\ABS2Kindle.exe") { throw "app still installed" }
+                  if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ABS2Kindle') { throw "Apps entry still there" }
+                  Write-Host "winget install and uninstall OK"
+
+    submit:
+        needs: test
+        if: github.event_name == 'workflow_dispatch' && inputs.submit
+        runs-on: windows-latest
+
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Open the pull request on microsoft/winget-pkgs
+              shell: pwsh
+              env:
+                  # wingetcreate reads the token from this variable.
+                  WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+              run: |
+                  if (-not $env:WINGET_CREATE_GITHUB_TOKEN) { throw "Add the WINGET_TOKEN repository secret first. See build/winget/README.md." }
+                  $version = (Select-String -Path "$env:MANIFESTS\$env:PACKAGE_ID.yaml" -Pattern '^PackageVersion:\s*(\S+)').Matches[0].Groups[1].Value
+                  Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+                  .\wingetcreate.exe submit --prtitle "New package: $env:PACKAGE_ID version $version" --no-open $env:MANIFESTS
+                  if ($LASTEXITCODE) { throw "wingetcreate failed ($LASTEXITCODE)" }
