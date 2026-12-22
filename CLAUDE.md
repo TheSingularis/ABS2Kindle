@@ -62,7 +62,7 @@ Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS
 - `accessToken`, `refreshToken`: the SSO session (ABS 2.26+). `get-settings` never returns `refreshToken`; it adds `authToken`, the token to use in cover URLs
 - `comicConverter` (`auto` | `calibre` | `kcc`), `kccPath`, `kccProfile` (a key of `KCC_PROFILES`), `comicManga`, `comicColor`
 - `autoCheckUpdates` (missing means on)
-- `libraryId`: the book library picked in the sidebar (missing or gone from the server means the first one)
+- `libraryId`: the book library picked in the sidebar (missing or gone from the server means the first one with ebooks; `get-libraries` sets `hasEbooks` on each)
 
 `kindle-asin-cache.json` in the same folder maps a filename on a Windows MTP Kindle to its ASIN, because Windows MTP can't read files in place.
 

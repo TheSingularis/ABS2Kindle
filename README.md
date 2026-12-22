@@ -157,7 +157,7 @@ Each cover can show two badges:
 
 ### Choosing a library
 
-If your server has more than one book library, pick one from the list at the top of the sidebar. Home and All Books both show that library, and ABS2Kindle remembers it for next time. You can select books from several libraries and send them together.
+If your server has more than one library with ebooks, pick one from the list at the top of the sidebar. Home and All Books both show that library, and ABS2Kindle remembers it for next time. Libraries that only hold audiobooks aren't listed. You can select books from several libraries and send them together.
 
 ### Your Kindle
 
