@@ -17,9 +17,12 @@ Versions correspond to git tags.
 - ABS2Kindle now keeps a small log of what it does, so problems can be traced after they happen. It never grows past about 1 MB, and **Open Log Folder** on the Help tab shows you where it is
 
 ### Changed
+- **Sign in with SSO** now opens your server's login page in your own web browser, so your password manager and passkeys work there. If the browser asks, allow it to open ABS2Kindle
+- Opening ABS2Kindle while it is already running now brings its window to the front
 - Your API key and SSO sign-in are now encrypted with your system's own protection (Windows, KWallet or GNOME Keyring). You stay signed in when you update. On Linux without a keyring they are still saved unencrypted, but only your user account can open the file
 
 ### Fixed
+- If your server doesn't allow ABS2Kindle to sign in with SSO yet, the app now tells you which server setting to change
 - Linux: ABS2Kindle no longer disappears from your app menu after the first launch when installed from the .deb, .rpm or pacman package. The hidden entry left by older versions is removed the next time you start the app
 - KDE: books with a `$` in the title, such as *The $100 Startup*, can now be removed from the Kindle
 - KDE: a book's title can no longer run commands on your computer when you remove the book
@@ -28,7 +31,7 @@ Versions correspond to git tags.
 - Windows: when the check for a Kindle fails or gets stuck, the app now says so and gives the reason, instead of showing "No Kindle detected" or "Scanning…" forever
 - Linux: a connected phone is no longer mistaken for a Kindle
 - If your server stops answering, ABS2Kindle now tells you instead of loading or sending forever. Large downloads are not cut off while data is still arriving
-- Covers now load from servers with a self-signed certificate, and signing in with SSO works there too
+- Covers now load from servers with a self-signed certificate
 - A crash while settings are being saved no longer loses them
 
 ---

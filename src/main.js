@@ -7,7 +7,6 @@ const {
   BrowserWindow,
   clipboard,
   ipcMain,
-  session,
   shell,
 } = require("electron");
 const path = require("path");
@@ -61,11 +60,9 @@ const {
   checkCertificate,
   isCertificateAccepted,
 } = require("./lib/server-http");
-const {
-  createAuth,
-  currentToken,
-  tokensFromLoginResponse,
-} = require("./lib/auth");
+const { createAuth, currentToken } = require("./lib/auth");
+const { createSsoLogin } = require("./lib/sso-login");
+const { findAppUrl, registerUrlHandler } = require("./lib/url-handler");
 
 // Picks the token for each ABS request and keeps an SSO session alive.
 const auth = createAuth({
@@ -106,7 +103,7 @@ configureTrust({
   },
 });
 
-// Covers and the SSO window load through Chromium, which does its own check.
+// Covers load through Chromium, which does its own check.
 // Accept there what the user trusted, and nothing else.
 app.on("certificate-error", (event, _wc, url, _error, certificate, callback) => {
   const accepted = isCertificateAccepted(url, certificate.fingerprint);
@@ -328,152 +325,18 @@ ipcMain.handle("trust-certificate", (_, { key, fingerprint }) => {
   return { ok: true };
 });
 
-// ── IPC: OIDC Login ───────────────────────────────────────────
-// Opens the ABS OIDC flow in a dedicated BrowserWindow.
-// Uses PKCE (S256) as required by the ABS OAuth2 implementation.
-// On success the access and refresh tokens are saved here (ABS 2.26+; older
-// servers only send the non-expiring user.token) and { ok: true } is returned.
-
-// PKCE helpers (Node built-ins only, no extra deps)
-function generateVerifier() {
-  return crypto.randomBytes(40).toString("hex"); // 80-char hex → >256 bits
-}
-
-function generateChallenge(verifier) {
-  return crypto.createHash("sha256").update(verifier).digest("base64url"); // base64url without padding
-}
-
-function generateState() {
-  return crypto.randomBytes(20).toString("hex");
-}
-
-ipcMain.handle("start-oidc-login", async (event, { serverUrl }) => {
-  const verifier = generateVerifier();
-  const challenge = generateChallenge(verifier);
-  const state = generateState();
-
-  // Use a dedicated, isolated session so OIDC cookies don't bleed into the
-  // main app session and can be cleaned up completely afterwards.
-  const oidcSession = session.fromPartition("persist:oidc-flow", {
-    cache: false,
-  });
-
-  // Build the initial /auth/openid URL — ABS will 302-redirect to the IdP,
-  // and after login the IdP posts back to /auth/openid/mobile-redirect which
-  // in turn 302-redirects to abs2kindle://callback?code=…&state=…
-  const authUrl = new URL(`${serverUrl}/auth/openid`);
-  authUrl.searchParams.set("code_challenge", challenge);
-  authUrl.searchParams.set("code_challenge_method", "S256");
-  authUrl.searchParams.set("response_type", "code");
-  authUrl.searchParams.set("redirect_uri", "abs2kindle://callback");
-  authUrl.searchParams.set("client_id", "ABS2Kindle");
-  authUrl.searchParams.set("state", state);
-
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      // Clean up the OIDC session cookies so stale state never affects future flows.
-      oidcSession.clearStorageData().catch(() => {});
-      if (!win.isDestroyed()) win.close();
-      resolve(result);
-    };
-
-    const win = new BrowserWindow({
-      width: 900,
-      height: 700,
-      parent: mainWindow,
-      modal: true,
-      autoHideMenuBar: true,
-      webPreferences: {
-        session: oidcSession,
-        nodeIntegration: false,
-        contextIsolation: true,
-      },
-    });
-
-    // Intercept the abs2kindle://callback redirect that the ABS mobile-redirect
-    // endpoint issues after the IdP logs the user in.
-    win.webContents.on("will-navigate", (e, navUrl) => {
-      if (!navUrl.startsWith("abs2kindle://callback")) return;
-      e.preventDefault();
-      handleCallback(navUrl);
-    });
-
-    // Electron also fires will-redirect for 302 responses; cover that path too.
-    win.webContents.on("will-redirect", (e, navUrl) => {
-      if (!navUrl.startsWith("abs2kindle://callback")) return;
-      e.preventDefault();
-      handleCallback(navUrl);
-    });
-
-    win.on("closed", () => {
-      if (!settled) finish({ ok: false, error: "Login window was closed" });
-    });
-
-    win.loadURL(authUrl.toString()).catch((err) => {
-      finish({ ok: false, error: err.message });
-    });
-
-    async function handleCallback(callbackUrl) {
-      try {
-        const parsed = new URL(callbackUrl);
-        const returnedState = parsed.searchParams.get("state");
-        const code = parsed.searchParams.get("code");
-
-        if (returnedState !== state) {
-          return finish({
-            ok: false,
-            error: "OIDC state mismatch — possible CSRF",
-          });
-        }
-        if (!code) {
-          return finish({ ok: false, error: "No code received in callback" });
-        }
-
-        // Exchange the code for a token via /auth/openid/callback.
-        // The session cookies from the /auth/openid request must accompany this
-        // call — we pull them from the OIDC session's cookie store.
-        const serverOrigin = new URL(serverUrl).origin;
-        const cookieList = await oidcSession.cookies.get({ url: serverOrigin });
-        const cookieHeader = cookieList
-          .map((c) => `${c.name}=${c.value}`)
-          .join("; ");
-
-        const tokenUrl = new URL(`${serverUrl}/auth/openid/callback`);
-        tokenUrl.searchParams.set("state", state);
-        tokenUrl.searchParams.set("code", code);
-        tokenUrl.searchParams.set("code_verifier", verifier);
-
-        const tokenResult = await requestJson(tokenUrl, {
-          headers: { Cookie: cookieHeader, Accept: "application/json" },
-        });
-
-        // Since ABS 2.26 the response holds a short-lived accessToken and,
-        // because this is the "openid-mobile" flow, a refreshToken. Don't use
-        // user.token from those servers: it's the old non-expiring token,
-        // which can be stale after the server's token secret changes.
-        const tokens =
-          tokenResult.status === 200
-            ? tokensFromLoginResponse(tokenResult.body)
-            : null;
-        if (!tokens) {
-          const msg =
-            typeof tokenResult.body === "string"
-              ? tokenResult.body
-              : (tokenResult.body?.error ?? `HTTP ${tokenResult.status}`);
-          return finish({ ok: false, error: `Token exchange failed: ${msg}` });
-        }
-
-        auth.setSsoTokens({ serverUrl, ...tokens });
-        finish({ ok: true });
-      } catch (err) {
-        finish({ ok: false, error: err.message });
-      }
-    }
-  });
+// ── IPC: SSO sign-in ──────────────────────────────────────────
+// Opens the login page in the system browser; see lib/sso-login.js.
+const ssoLogin = createSsoLogin({
+  registerUrlHandler: () => registerUrlHandler(app),
+  openExternal: (url) => shell.openExternal(url),
+  onTokens: (tokens) => auth.setSsoTokens(tokens),
 });
+
+ipcMain.handle("start-oidc-login", (_, { serverUrl }) =>
+  ssoLogin.start(serverUrl),
+);
+ipcMain.handle("cancel-oidc-login", () => ssoLogin.cancel());
 
 // ── IPC: Library ─────────────────────────────────────────────
 
@@ -1206,6 +1069,17 @@ if (!gotLock) {
       const result = detectCalibre();
       mainWindow.webContents.send("calibre-status", result);
     });
+  });
+
+  // A second start hands over here and quits: the user opened the app again,
+  // or the browser opened an abs2kindle:// link after an SSO sign-in.
+  app.on("second-instance", (_, argv) => {
+    const url = findAppUrl(argv);
+    if (url) ssoLogin.handleUrl(url);
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
   });
 
   app.on("window-all-closed", () => {

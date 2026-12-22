@@ -30,8 +30,10 @@ contextBridge.exposeInMainWorld("api", {
     return () => ipcRenderer.removeListener("calibre-status", handler);
   },
 
-  // OIDC auth — opens a modal browser window with the ABS OIDC flow
+  // SSO sign-in in the system browser. startOidcLogin resolves when the
+  // sign-in has succeeded, failed or been cancelled.
   startOidcLogin: (opts) => ipcRenderer.invoke("start-oidc-login", opts),
+  cancelOidcLogin: () => ipcRenderer.invoke("cancel-oidc-login"),
   // The SSO access token was renewed (or a new sign-in happened).
   onAuthTokenChanged: (callback) => {
     const handler = (_, data) => callback(data);

@@ -37,6 +37,8 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/preload.js` | `contextBridge` exposes `window.api` to the renderer. Every new IPC channel needs an entry here |
 | `src/lib/settings.js` | `settingsStore` (one shared object), `loadSettings()`, `saveSettings()` (merge then write), encryption of the secrets on disk |
 | `src/lib/auth.js` | `createAuth()`: picks the token for each ABS call (`withToken`), renews SSO access tokens and retries once on 401 |
+| `src/lib/sso-login.js` | `createSsoLogin()`: SSO sign-in through the system browser |
+| `src/lib/url-handler.js` | Registers `abs2kindle://` links and finds one in a command line |
 | `src/lib/server-http.js` | Every request to the ABS server: time limits, certificate check, trusted certificates |
 | `src/lib/abs-client.js` | `absRequest()` (GET `/api/<endpoint>` with Bearer token, JSON) and `downloadFile()` (takes an `AbortSignal`) |
 | `src/lib/kindle-detect.js` | Finds Kindles: GVFS/USB mounts, KDE kmtpd over D-Bus, jmtpfs, Windows drive letters and Shell.Application |
@@ -51,7 +53,7 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/diagnostics.js` | `buildDiagnostics()`: the text behind Copy Diagnostics |
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
-| `test/` | `comic.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `server-http.test.js`, `settings.test.js`, `updater.test.js`, `legacy-install.test.js` and `log.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `test/` | `comic.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `sso-login.test.js`, `server-http.test.js`, `settings.test.js`, `updater.test.js`, `legacy-install.test.js` and `log.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/release-notes.js` | Release body for a tag: its CHANGELOG block plus install notes. `release.yml` uses it and names the release `ABS2Kindle vX.Y.Z (Patch release)` |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
@@ -75,7 +77,9 @@ Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS
 ## Authentication
 
 - **API key** (`authMethod: "apikey"`): the user pastes an ABS API key; every request sends `Authorization: Bearer <apiKey>`. It is never refreshed.
-- **OIDC / SSO** (`authMethod: "oidc"`): `start-oidc-login` opens a modal window on an isolated session partition, runs ABS's `/auth/openid` flow with PKCE (S256), catches the redirect to `abs2kindle://callback` with `will-navigate` / `will-redirect`, and exchanges the code at `/auth/openid/callback`. On ABS 2.26+ that returns a short-lived access token and a refresh token, saved as `accessToken` / `refreshToken`. Older servers return only `user.token`, which is used as before. The option only shows when ABS's public `/status` lists `openid`.
+- **OIDC / SSO** (`authMethod: "oidc"`): `start-oidc-login` runs `createSsoLogin()`. The app requests ABS's `/auth/openid` itself with PKCE (S256), keeps the session cookies, and opens the identity provider's page in the system browser. ABS then redirects the browser to `abs2kindle://callback`, the system starts a second copy of the app with that link, and `second-instance` hands it to the running one, which exchanges the code at `/auth/openid/callback` with the cookies and the verifier. The cookies and the verifier must never reach the browser. On ABS 2.26+ the exchange returns a short-lived access token and a refresh token, saved as `accessToken` / `refreshToken`. Older servers return only `user.token`, which is used as before. The option only shows when ABS's public `/status` lists `openid`.
+- `abs2kindle://callback` must be in ABS's **Allowed Mobile Redirect URIs**. ABS rejects entries with a port number, so a `http://127.0.0.1:<port>` callback isn't possible.
+- `registerUrlHandler()` claims `abs2kindle://` at each sign-in, not at start-up. On Linux it writes `abs2kindle-sign-in.desktop`. Never write `abs2kindle.desktop`: v0.2.5 and older did, which hid the packages' real menu entry of the same name. `removeHiddenMenuEntry()` deletes that file at start-up.
 - `src/lib/auth.js` renews the access token with `POST /auth/refresh` (`x-refresh-token` header) shortly before it expires and on any 401, with one retry. Parallel requests share one refresh, because ABS rotates the refresh token on every use. If the refresh is rejected, the tokens are cleared and the renderer gets `auth-sign-in-required`; new tokens reach it as `auth-token-changed`.
 - Route every ABS call through `auth.withToken()`. Don't read `apiKey` directly for requests, and keep the refresh token in the main process.
 - Settings saved by older versions (`authMethod: "oidc"` with the token in `apiKey`) keep working until the next SSO sign-in.
@@ -87,9 +91,7 @@ Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS
 - Limits: 15 s to connect, 60 s of silence. The silence limit restarts whenever data arrives.
 - Certificates are checked against Node's and the system's authorities. A refused one gives an error with `code: "certificate-untrusted"` and a `certificate-untrusted` event; the renderer's `ensureServerTrusted()` shows the details and calls `trust-certificate`.
 - `trustedCertificates` pins one SHA-256 fingerprint per `host:port`. The fingerprint is compared before the socket is given to the request, so a token never reaches a server with another certificate.
-- Covers and the SSO window load through Chromium. `app.on("certificate-error")` accepts the same certificates there. Don't use `setCertificateVerifyProc`: Chromium caches its answer, so a newly trusted server would stay refused.
-
-Sign-in catches the `abs2kindle://callback` redirect inside its own window, so no system URL handler is needed. Don't register one: v0.2.5 and older wrote a hidden `~/.local/share/applications/abs2kindle.desktop`, which hid the packages' real menu entry of the same name. `removeHiddenMenuEntry()` deletes it at start-up.
+- Covers load through Chromium. The SSO login page loads in the user's browser, which does its own check. `app.on("certificate-error")` accepts the same certificates there. Don't use `setCertificateVerifyProc`: Chromium caches its answer, so a newly trusted server would stay refused.
 
 ## Send pipeline (`send-to-kindle`)
 
@@ -158,7 +160,7 @@ Releases ship two kinds of package:
 - Settings has tabs (`.settings-tab` / `#settings-panel-<name>`: `server`, `comics`, `updates`, `help`); `showSettingsTab(name)` switches them. A new setting goes in the panel it belongs to, or a new tab. The auth pill slider measures its buttons, so it is repositioned whenever the Server tab is shown.
 - `applyFilters()` is the one way to re-render the library grid; call it rather than firing synthetic `input` events.
 - External links open in the system browser through `setWindowOpenHandler`.
-- Single-instance lock: a second launch quits. On Windows, kill leftover `electron.exe` processes before relaunching during development.
+- Single-instance lock: a second launch passes its command line to the running app, which comes to the front, and quits. On Windows, kill leftover `electron.exe` processes before relaunching during development.
 
 ## Design
 

@@ -1304,6 +1304,8 @@ document.getElementById("input-url").addEventListener("input", () => {
   clearTimeout(urlSaveTimer);
   // Hide badge while the user is still typing.
   urlSavedBadge.classList.remove("visible");
+  // A sign-in in progress belongs to the address it was started with.
+  window.api.cancelOidcLogin();
   // Immediately disable OIDC pill whenever the URL changes — it will be
   // re-enabled only if the new URL turns out to be a valid ABS server with
   // OIDC configured.
@@ -1400,7 +1402,7 @@ document
     }
 
     btn.disabled = true;
-    el.textContent = "Opening login window…";
+    el.textContent = "Contacting the server…";
     el.className = "";
 
     if (!(await ensureServerTrusted(serverUrl))) {
@@ -1410,9 +1412,19 @@ document
       return;
     }
 
+    const cancelBtn = document.getElementById("btn-oidc-cancel");
+    cancelBtn.classList.remove("hidden");
+    el.textContent =
+      "Sign in on the page in your web browser. If it asks, allow it to open ABS2Kindle.";
+
     const result = await window.api.startOidcLogin({ serverUrl });
 
     btn.disabled = false;
+    cancelBtn.classList.add("hidden");
+    if (result.cancelled) {
+      el.textContent = "";
+      return;
+    }
 
     if (result.ok) {
       // The main process has saved the SSO tokens; the API key is left as is.
@@ -1426,6 +1438,10 @@ document
       el.className = "err";
     }
   });
+
+document
+  .getElementById("btn-oidc-cancel")
+  .addEventListener("click", () => window.api.cancelOidcLogin());
 
 // ── Startup ───────────────────────────────────────────────────
 async function loadSettingsIntoForm() {
