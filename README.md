@@ -35,7 +35,7 @@ ABS2Kindle is a desktop app for Linux and Windows. Pick books from your Audioboo
 ## Features
 
 - **Browse your library.** A Home view with your ABS shelves (Continue Series, Recently Added, Discover, Read Again) and an All Books grid with search, sort and filters.
-- **Send in one click.** Select any number of books and send them together. Up to three are prepared at once, with live progress for each.
+- **Send in one click.** Select any number of books, across searches and libraries, and send them together. Up to three are prepared at once, with live progress for each.
 - **Covers on your Kindle.** Each book's ASIN (the ID that lets your Kindle match the book to Amazon's catalogue) is written into the file, so the Kindle shows the real cover.
 - **Comics.** CBZ, CBR and CB7 files are converted too, with Calibre or, if it's installed, [Kindle Comic Converter](https://github.com/ciromattia/kcc) (KCC).
 - **PDFs** are sent as they are.
@@ -135,15 +135,17 @@ Each book shows its progress: downloading, converting, copying, done. When every
 
 ![The Home view with Continue Series, Recently Added and Discover shelves](docs/images/home.png)
 
-Home shows the same shelves as the Audiobookshelf home page: **Continue Series**, **Recently Added**, **Discover** and **Read Again**. Shelves fill in as you use Audiobookshelf. Click books on any shelf to select them for sending.
+Home shows the same shelves as the Audiobookshelf home page: **Continue Series**, **Recently Added**, **Discover** and **Read Again**. Shelves fill in as you use Audiobookshelf. Audiobooks with no ebook are left out. Click books on any shelf to select them for sending.
 
 ### All Books
 
-The full library as a grid. Use the toolbar to:
+Every ebook, comic and PDF in the library as a grid. Use the toolbar to:
 
-- **Search** by title or author
+- **Search** by title or author. Results update when you stop typing
 - **Sort** by date added (newest first), title or author
-- **Filter** to all books, books with an ASIN, or books missing one
+- **Filter** to all ebooks, books with an ASIN, or books missing one. **No ebook** lists the audiobooks that are hidden because they have nothing to send
+
+Books stay selected while you search, sort, filter or change view, so you can gather several and send them together. The bottom bar shows how many are selected. Click **Clear** to start again.
 
 Each cover can show two badges:
 
@@ -153,13 +155,15 @@ Each cover can show two badges:
 | Amber dash, top right | No ASIN. The book still sends, but your Kindle may show a plain cover. Add the ASIN in Audiobookshelf (**Match** or edit the book's details) to fix this |
 | Green Kindle, bottom left | The book is already on the connected Kindle |
 
-ABS2Kindle uses the first book library on your server.
+### Choosing a library
+
+If your server has more than one library with ebooks, pick one from the list at the top of the sidebar. Home and All Books both show that library, and ABS2Kindle remembers it for next time. Libraries that only hold audiobooks aren't listed. You can select books from several libraries and send them together.
 
 ### Your Kindle
 
 ![The Kindle view listing the books on a Kindle Paperwhite](docs/images/kindle-device.png)
 
-Click your Kindle in the sidebar to see what's on it. Books sent from ABS2Kindle are matched to your library and show their cover and author. Files added some other way show their file name. Click the bin icon to remove a book from the Kindle. Click **Library** to go back.
+Click your Kindle in the sidebar to see what's on it. Books sent from ABS2Kindle are matched to your library and show their cover and author. Files added some other way show their file name. Click the bin icon to remove a book from the Kindle. ABS2Kindle asks first, and warns you if the file doesn't match a book in your library, because it may be your only copy. Click **Library** to go back.
 
 ## Settings
 
@@ -218,6 +222,7 @@ For the details of the ASIN step, see [`.vscode/notes/azw3-asin-injection.md`](.
 - Make sure the Kindle is unlocked and shows that it's connected, then click **Refresh**.
 - Unplug it and plug it back in.
 - Try another USB cable or port. Some cables only charge.
+- If the sidebar says **Couldn't check for a Kindle**, the text below it gives the reason. This is a problem with the check itself, so there may still be a Kindle connected.
 - On Linux, see [How ABS2Kindle finds your Kindle](#how-abs2kindle-finds-your-kindle) below for what your desktop needs.
 
 **"Device busy" or "Dolphin may be holding the device"** (Linux)
@@ -271,11 +276,11 @@ Kindles connect over MTP, a USB file-transfer protocol. ABS2Kindle picks the rig
 
 | System | Method | What you need |
 |---|---|---|
-| Windows | Windows' built-in device support | Nothing |
+| Windows | Windows' built-in device support, or a drive letter for older Kindles | Nothing |
 | GNOME and most other Linux desktops | The desktop's own mount (GVFS, under `/run/user/<uid>/gvfs/`) | Nothing |
 | KDE Plasma | KDE's MTP service (kmtpd) and `kioclient5` | Nothing; both come with Plasma |
 | Any Linux desktop | `jmtpfs` | Install `jmtpfs`, used only if the above find nothing |
-| Older Kindles (USB drive mode) | A mounted drive under `/media`, `/run/media` or `/mnt` whose name contains "kindle" | Nothing |
+| Older Kindles on Linux (USB drive mode) | A mounted drive under `/media`, `/run/media` or `/mnt` whose name contains "kindle" | Nothing |
 
 <details>
 <summary>Installing jmtpfs</summary>
@@ -288,6 +293,8 @@ Kindles connect over MTP, a USB file-transfer protocol. ABS2Kindle picks the rig
 | NixOS | Add `jmtpfs` to `environment.systemPackages`, then `sudo nixos-rebuild switch` |
 
 </details>
+
+A Kindle is recognised by its name, by Amazon's USB ID, or by the folders on it, so a Kindle you have renamed is still found. Phones and other USB devices are ignored.
 
 On Windows the file can't be read back from the Kindle, so ABS2Kindle remembers which ASIN it wrote to each file in `kindle-asin-cache.json`, and reads ASINs from older files in the background.
 
