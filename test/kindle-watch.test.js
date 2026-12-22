@@ -137,7 +137,9 @@ test("watcher: a change it can't identify leads to one scan", async () => {
 
 // ── Linux presence ───────────────────────────────────────────
 
-test("linuxPresence: finds Amazon USB devices and Kindle mounts only", () => {
+test("linuxPresence: finds Amazon USB devices and Kindle mounts only", {
+  skip: process.platform !== "linux" && "needs Linux",
+}, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "abs2k_watch_"));
   const usbDir = path.join(root, "usb");
   const mountDir = path.join(root, "media");
