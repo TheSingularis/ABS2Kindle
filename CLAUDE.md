@@ -48,11 +48,13 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/log.js` | The log file (`logs/abs2kindle.log` in userData, plus one `.old`, 512 KB each). `startLog()` copies `console.*` into it; `logIpcFailures()` logs every IPC result with an `error`, never the arguments |
 | `src/lib/redact.js` | `createRedactor()`: removes secrets, addresses, user names, devices and book titles before a line is written |
 | `src/lib/diagnostics.js` | `buildDiagnostics()`: the text behind Copy Diagnostics |
+| `src/lib/koreader.js` | KOReader mode: `useKoreaderFolder()` points a device at KOReader's folder, `koreaderExtension()` says which files it opens unconverted |
+| `src/lib/windows-mtp.js` | PowerShell to walk to, list and copy from a folder on a Windows MTP Kindle |
 | `src/lib/kindle-names.js` | `createKindleNames()`: the file name for each book, and the record of which item each file came from |
 | `src/lib/close-guard.js` | `createCloseGuard()`: asks before the window closes during a send |
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
-| `test/` | `comic.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `updater.test.js`, `legacy-install.test.js`, `log.test.js`, `close-guard.test.js`, `copy-queue.test.js`, `kindle-names.test.js` (compares names with `main`) and `windows-copy.test.js` (runs the copy script in PowerShell, skipped without it) (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `test/` | `comic.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `updater.test.js`, `legacy-install.test.js`, `log.test.js`, `koreader.test.js`, `close-guard.test.js`, `copy-queue.test.js`, `kindle-names.test.js` (compares names with `main`) and `windows-copy.test.js` (runs the copy script in PowerShell, skipped without it) (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/release-notes.js` | Release body for a tag: its CHANGELOG block plus install notes. `release.yml` uses it and names the release `ABS2Kindle vX.Y.Z (Patch release)` |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
@@ -67,6 +69,7 @@ Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS
 - `accessToken`, `refreshToken`: the SSO session (ABS 2.26+). `get-settings` never returns `refreshToken`; it adds `authToken`, the token to use in cover URLs
 - `comicConverter` (`auto` | `calibre` | `kcc`), `kccPath`, `kccProfile` (a key of `KCC_PROFILES`), `comicManga`, `comicColor`
 - `autoCheckUpdates` (missing means on)
+- `koreaderMode` (missing means the user hasn't been asked yet), `koreaderFolder` (empty means KOReader's home folder)
 - `libraryId`: the book library picked in the sidebar (missing or gone from the server means the first one with ebooks; `get-libraries` sets `hasEbooks` on each)
 
 `kindle-asin-cache.json` in the same folder maps a filename on a Windows MTP Kindle to its ASIN, because Windows MTP can't read files in place. `kindle-sent-files.json` maps each file the app sent, per Kindle, to its ABS item id.
@@ -97,6 +100,13 @@ Up to 3 books are processed at once; the copy to the Kindle is serialised becaus
 4. Copy to the Kindle as `<title with <>:"/\|?* replaced by _, max 80 chars>.<ext>`. When a *different* book already has that name, `kindle-names.js` adds the author: `<title> - <author>.<ext>`, still at most 80 characters before the extension. It decides by recorded item id, then by ASIN. If neither settles it, the file is overwritten. For MTP devices it uses the last book listing instead of asking the Kindle again.
 
 Progress goes to the renderer as `transfer-progress` events `{ current, total, itemId, status, title?, error? }`. `status` is `downloading`, `converting`, `copying`, `done`, `error`, `calibre-missing` or `dolphin-blocking`. A `dolphin-blocking` failure aborts the copies still queued; any other failure only affects its own book.
+
+## KOReader
+
+- Detection sets `koreader: true` on a device with a `koreader` folder beside `documents`. With `koreaderMode` on, `detect-kindles` then runs `useKoreaderFolder()`, which changes `documentsPath` / `kioDocumentsUri` and sets `koreaderFolder` (a list of folder names). Listing, copying and deleting follow those, and `send-to-kindle` skips conversion only when `koreaderFolder` is set. A device without it must behave exactly as before.
+- KOReader has no fixed books folder. Its home folder is `home_dir` in `koreader/settings.reader.lua`; `/mnt/us` there is the top of the MTP storage.
+- KOReader picks its engine by extension (`addProvider` in its `credocument.lua` and `pdfdocument.lua`). It has no `azw3` or `cb7`.
+- A folder set by the user is never swapped for another. If it's missing, the device gets `folderError`.
 
 ## Log and diagnostics
 
@@ -148,7 +158,7 @@ Releases ship two kinds of package:
 - `contextIsolation: true`, `nodeIntegration: false`; the renderer only reaches Node through `window.api`.
 - Frameless window: `#titlebar` holds the wordmark and the minimise / maximise / close buttons.
 - Views: Home (ABS personalised shelves), Library (grid with search, sort, filter), Kindle (books on a device), Settings. `showView(name)` switches them.
-- Settings has tabs (`.settings-tab` / `#settings-panel-<name>`: `server`, `comics`, `updates`, `help`); `showSettingsTab(name)` switches them. A new setting goes in the panel it belongs to, or a new tab. The auth pill slider measures its buttons, so it is repositioned whenever the Server tab is shown.
+- Settings has tabs (`.settings-tab` / `#settings-panel-<name>`: `server`, `comics`, `koreader`, `updates`, `help`); `showSettingsTab(name)` switches them. A new setting goes in the panel it belongs to, or a new tab. The auth pill slider measures its buttons, so it is repositioned whenever the Server tab is shown.
 - `selectedBooks` (item id → item) is shared by Home and the library grid and survives re-renders, view changes and library changes. Change it through `toggleBookSelection()` / `clearSelection()`; never clear it when drawing.
 - `hasEbook(item)` reads `media.ebookFormat`, which ABS leaves out of list responses when an item has no main ebook. Items without one only show under the "No ebook" filter.
 - `confirmDialog({ title, body, confirmLabel })` asks before something that can't be undone. Cancel has the focus.

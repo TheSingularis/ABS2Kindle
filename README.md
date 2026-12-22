@@ -180,7 +180,7 @@ When **Send books to KOReader** is on:
 - The Kindle's own library doesn't show the EPUBs and comics.
 - The Kindle view and the **On Kindle** badges show what's in KOReader's folder.
 
-To change the home folder, open KOReader's file browser, hold a folder, and set it as the home folder. Then click **Refresh** in ABS2Kindle.
+To change the home folder, open KOReader's file browser, hold a folder, and tap **Set as HOME folder**. Then click **Refresh** in ABS2Kindle.
 
 A Kindle without KOReader still gets books in Kindle format.
 
