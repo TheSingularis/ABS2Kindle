@@ -418,6 +418,42 @@ button svg.icon {
     background: var(--surface);
 }
 
+/* Series heading — starts each series when the grid is sorted by series */
+.series-heading {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+}
+
+.series-heading:not(:first-child) {
+    margin-top: 12px;
+}
+
+.series-heading-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.series-heading-count {
+    font-size: 11px;
+    color: var(--text2);
+    white-space: nowrap;
+}
+
+.series-select-btn {
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
 /* Audiobook with no ebook — only listed by the "No ebook" filter */
 .book-card.no-ebook .book-cover-wrap {
     opacity: 0.45;

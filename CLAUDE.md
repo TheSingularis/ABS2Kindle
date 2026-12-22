@@ -50,7 +50,8 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/diagnostics.js` | `buildDiagnostics()`: the text behind Copy Diagnostics |
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
-| `test/` | `comic.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `updater.test.js`, `legacy-install.test.js` and `log.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `src/renderer/series.js` | Series grouping and ordering for the grid, with no DOM so `test/series.test.js` can load it. Loaded before `app.js` |
+| `test/` | `comic.test.js`, `series.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `updater.test.js`, `legacy-install.test.js` and `log.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/release-notes.js` | Release body for a tag: its CHANGELOG block plus install notes. `release.yml` uses it and names the release `ABS2Kindle vX.Y.Z (Patch release)` |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
@@ -150,6 +151,8 @@ Releases ship two kinds of package:
 - `hasEbook(item)` reads `media.ebookFormat`, which ABS leaves out of list responses when an item has no main ebook. Items without one only show under the "No ebook" filter.
 - `confirmDialog({ title, body, confirmLabel })` asks before something that can't be undone. Cancel has the focus.
 - Set `img.loading = "lazy"` before `img.src` on covers.
+- `isOnKindle(item)` is the one test for "already on the Kindle": ASIN, then `id:<item id>`, then the filename stem. Check `kindleListState` is `ready` before treating "no" as an answer.
+- Sorting by series loads `librarySeries` on first use (`get-series`, from ABS's `/libraries/<id>/series`). `renderGrid()` then gets `{ heading: group }` entries between the books.
 - `applyFilters()` is the one way to re-render the library grid; call it rather than firing synthetic `input` events.
 - External links open in the system browser through `setWindowOpenHandler`.
 - Single-instance lock: a second launch quits. On Windows, kill leftover `electron.exe` processes before relaunching during development.

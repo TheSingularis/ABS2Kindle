@@ -10,6 +10,9 @@ Versions correspond to git tags.
 ## [Unreleased]
 
 ### Added
+- Sort your library by series. Each series gets a heading with its books in reading order, and one click selects the whole series to send. If part of the series is already on your Kindle, only the missing books are selected
+- **Not on Kindle** filter, to see what's left to send
+- Search now finds books by series name too
 - Windows: Kindles that show up as a drive letter, which older models do, are now found
 - Windows: a Kindle you have renamed is now found
 - Library picker: if your server has more than one library with ebooks, choose which one to show from the sidebar. The app remembers your choice
@@ -26,6 +29,7 @@ Versions correspond to git tags.
 
 ### Fixed
 - Removing a book from your Kindle now asks first, and warns you when the file may be your only copy
+- Books with very long titles now show as on your Kindle once they're sent
 - Your selected books stay selected when you search, sort, filter, change view or refresh your Kindle
 - Linux: ABS2Kindle no longer disappears from your app menu after the first launch when installed from the .deb, .rpm or pacman package. The hidden entry left by older versions is removed the next time you start the app
 - KDE: books with a `$` in the title, such as *The $100 Startup*, can now be removed from the Kindle

@@ -147,14 +147,29 @@ document.querySelectorAll(".settings-tab").forEach((tab) =>
 let detectedKindles = [];
 let selectedKindle = null;
 
-// Sanitized stems of files currently on the selected Kindle.
-// Updated whenever Kindle books are loaded; used to badge library cards.
+// What is on the selected Kindle: `asin:<ASIN>`, `id:<item id>` and sanitized
+// filename stems. Updated whenever Kindle books are loaded; read it through
+// isOnKindle().
 let kindleBookStems = new Set();
+// Whether kindleBookStems can be trusted yet: "none" (no Kindle), "loading",
+// "ready" or "error". The "Not on Kindle" filter needs a complete list.
+let kindleListState = "none";
 // Cleanup fn for the current background ASIN resolution listener.
 let cancelAsinListener = null;
 
-// Shared sanitizer — matches the filename sanitization used during send.
-const sanitizeTitle = (s) => s.replace(/[<>:"/\\|?*]/g, "_");
+// Shared sanitizer — matches the filename sanitization used during send,
+// including the 80-character cut.
+const sanitizeTitle = (s) => s.replace(/[<>:"/\\|?*]/g, "_").slice(0, 80);
+
+// True when a library item is on the selected Kindle.
+function isOnKindle(item) {
+  const { asin, title } = item.media?.metadata ?? {};
+  return (
+    (!!asin && kindleBookStems.has(`asin:${asin}`)) ||
+    kindleBookStems.has(`id:${item.id}`) ||
+    (!!title && kindleBookStems.has(sanitizeTitle(title)))
+  );
+}
 
 async function refreshKindles() {
   const list = document.getElementById("device-list");
@@ -171,6 +186,7 @@ function renderKindleSidebar() {
     list.innerHTML = '<div class="no-device">No Kindle detected</div>';
     selectedKindle = null;
     kindleBookStems.clear();
+    kindleListState = "none";
     applyFilters();
     updateBottomBar();
     return;
@@ -185,6 +201,9 @@ function renderKindleSidebar() {
         <span class="device-busy-hint">Another app is using the Kindle.<br>Close it, then unplug and replug the Kindle.</span>
       </div>`;
     selectedKindle = null;
+    kindleBookStems.clear();
+    kindleListState = "none";
+    applyFilters();
     updateBottomBar();
     return;
   }
@@ -200,6 +219,9 @@ function renderKindleSidebar() {
     list.querySelector(".device-busy-hint").textContent =
       `${failedEntry.detail} Unplug the Kindle, plug it back in, then refresh.`;
     selectedKindle = null;
+    kindleBookStems.clear();
+    kindleListState = "error";
+    applyFilters();
     updateBottomBar();
     return;
   }
@@ -262,14 +284,27 @@ async function loadKindleBooks(device) {
     cancelAsinListener = null;
   }
 
+  // A list that is already showing stays in use while it is read again.
+  if (kindleListState !== "ready") {
+    kindleListState = "loading";
+    applyFilters();
+  }
+
   const result = await window.api.listKindleBooks({ device });
 
   if (!result.ok) {
+    kindleBookStems.clear();
+    kindleListState = "error";
+    applyFilters();
     listEl.innerHTML = `<div class="empty-state">Error: ${result.error}</div>`;
     return;
   }
 
+  kindleListState = "ready";
+
   if (result.files.length === 0) {
+    kindleBookStems.clear();
+    applyFilters();
     listEl.innerHTML =
       '<div class="empty-state">No books on this Kindle.</div>';
     return;
@@ -291,14 +326,16 @@ async function loadKindleBooks(device) {
 
   // Populate the kindle stem set and re-render the library grid so "on Kindle"
   // badges appear immediately without requiring a manual refresh.
-  // Track both ASIN and title-stem so renderGrid can match either way.
+  // Track ASIN, item id and title-stem so isOnKindle() can match any way. A
+  // file with a known item id needs no title match, which would also mark
+  // other books with the same title.
   kindleBookStems.clear();
-  for (const { filename, asin } of result.files) {
+  for (const { filename, asin, itemId } of result.files) {
     if (asin) {
       // Store the ASIN directly so renderGrid can look it up
       kindleBookStems.add(`asin:${asin}`);
     }
-    kindleBookStems.add(stemFromFilename(filename));
+    kindleBookStems.add(itemId ? `id:${itemId}` : stemFromFilename(filename));
   }
   // Re-render badges while preserving any active search/sort/filter.
   applyFilters();
@@ -495,13 +532,26 @@ function applyFilters() {
   const sortBy = document.getElementById("sort-by").value;
   const filterBy = document.getElementById("filter-by").value;
 
+  if (filterBy === "not-on-kindle" && kindleListState !== "ready") {
+    showGridMessage(
+      {
+        none: "Connect your Kindle to see which books aren't on it.",
+        loading: "Checking what's on your Kindle…",
+        error: "Couldn't read your Kindle. Click Refresh to try again.",
+      }[kindleListState],
+    );
+    return;
+  }
+
   let books = allBooks.filter((b) => {
     const title = b.media?.metadata?.title?.toLowerCase() ?? "";
     const author = b.media?.metadata?.authorName?.toLowerCase() ?? "";
-    if (q && !title.includes(q) && !author.includes(q)) return false;
+    const series = b.media?.metadata?.seriesName?.toLowerCase() ?? "";
+    if (q && ![title, author, series].some((s) => s.includes(q))) return false;
     if (hasEbook(b) === (filterBy === "no-ebook")) return false;
     if (filterBy === "has-asin" && !b.media?.metadata?.asin) return false;
     if (filterBy === "missing-asin" && b.media?.metadata?.asin) return false;
+    if (filterBy === "not-on-kindle" && isOnKindle(b)) return false;
     return true;
   });
 
@@ -517,6 +567,18 @@ function applyFilters() {
         b.media?.metadata?.authorName ?? "",
       ),
     );
+  } else if (sortBy === "series") {
+    if (!librarySeries) {
+      showGridMessage(seriesError ?? "Loading series…");
+      if (!seriesError) loadSeries();
+      return;
+    }
+    // Each series is a heading followed by its books.
+    books = groupBySeries(
+      books,
+      allBooks.filter(hasEbook),
+      librarySeries,
+    ).flatMap((group) => [{ heading: group }, ...group.shown]);
   }
   // "default" preserves server order (date added, newest first)
 
@@ -530,7 +592,11 @@ document.getElementById("search").addEventListener("input", () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(applyFilters, SEARCH_DELAY_MS);
 });
-document.getElementById("sort-by").addEventListener("change", applyFilters);
+document.getElementById("sort-by").addEventListener("change", () => {
+  // Picking a sort again retries a series list that failed to load.
+  seriesError = null;
+  applyFilters();
+});
 document.getElementById("filter-by").addEventListener("change", applyFilters);
 
 // ── Home (Personalized) View ──────────────────────────────────
@@ -650,12 +716,6 @@ function buildHomeBookCard(item) {
   card.classList.toggle("selected", selectedBooks.has(item.id));
   card.dataset.id = item.id;
 
-  // On-Kindle badge check
-  const asinKey = asin ? `asin:${asin}` : null;
-  const isOnKindle =
-    (asinKey !== null && kindleBookStems.has(asinKey)) ||
-    kindleBookStems.has(sanitizeTitle(title));
-
   const coverEl = document.createElement("div");
   coverEl.className = "home-book-cover";
   if (hasCover) {
@@ -685,7 +745,7 @@ function buildHomeBookCard(item) {
     `<span class="asin-badge-label">${asinLabel}</span>`;
   coverEl.appendChild(asinBadge);
 
-  if (isOnKindle) {
+  if (isOnKindle(item)) {
     const badge = document.createElement("div");
     badge.className = "on-kindle-badge";
     badge.setAttribute("aria-label", "Already on Kindle");
@@ -764,6 +824,10 @@ function buildSeriesCard(series) {
 let allBooks = [];
 // True once allBooks holds the picked library, even if that library is empty.
 let libraryLoaded = false;
+// The library's series, loaded the first time the grid is sorted by series:
+// [{ id, name, books: [{ id, sequence }] }], or null until then.
+let librarySeries = null;
+let seriesError = null;
 // Every book seen in any library since the app started, by item id. Books on
 // the Kindle are matched against these, not only the library being shown.
 const knownBooks = new Map();
@@ -805,6 +869,8 @@ document.getElementById("library-picker").addEventListener("change", (e) => {
 
   allBooks = [];
   libraryLoaded = false;
+  librarySeries = null;
+  seriesError = null;
   loadLibrary();
   if (currentView === "home") loadHome();
 });
@@ -841,10 +907,88 @@ async function loadLibrary() {
 
   allBooks = result.results ?? [];
   libraryLoaded = true;
+  librarySeries = null;
+  seriesError = null;
   for (const book of allBooks) knownBooks.set(book.id, book);
   applyFilters();
 }
 
+let seriesRequest = null;
+
+async function loadSeries() {
+  // The grid can be redrawn several times while the list is on its way.
+  if (seriesRequest === currentLibraryId) return;
+  const libraryId = currentLibraryId;
+  seriesRequest = libraryId;
+  const result = await window.api.getSeries({ libraryId });
+  if (seriesRequest === libraryId) seriesRequest = null;
+  // Another library was picked while this one was loading.
+  if (libraryId !== currentLibraryId) return;
+
+  if (result.error) seriesError = `Error: ${result.error}`;
+  else librarySeries = result.series;
+  applyFilters();
+}
+
+function showGridMessage(text) {
+  const el = document.createElement("div");
+  el.className = "empty-state";
+  el.textContent = text;
+  document.getElementById("book-grid").replaceChildren(el);
+}
+
+// Series heading: name, how much of it is on the Kindle, and a button that
+// selects the books to send.
+function buildSeriesHeading(group) {
+  const el = document.createElement("div");
+  el.className = "series-heading";
+
+  const nameEl = document.createElement("h2");
+  nameEl.className = "series-heading-name";
+  nameEl.textContent = group.name ?? "Not in a series";
+  nameEl.title = nameEl.textContent;
+  el.appendChild(nameEl);
+
+  const total = group.sendable.length;
+  if (total === 0) return el;
+
+  const onKindle = group.sendable.filter(isOnKindle).length;
+  const countEl = document.createElement("span");
+  countEl.className = "series-heading-count";
+  countEl.textContent = `${total} book${total !== 1 ? "s" : ""}`;
+  if (onKindle > 0) {
+    countEl.textContent += ` · ${onKindle === total ? "all" : onKindle} on Kindle`;
+  }
+  el.appendChild(countEl);
+
+  const books = booksToSelect(group.sendable, isOnKindle);
+  const btn = document.createElement("button");
+  btn.className = "secondary series-select-btn";
+  const allSelected = () => books.every((b) => selectedBooks.has(b.id));
+  el.syncButton = () => {
+    btn.textContent = allSelected()
+      ? "Deselect series"
+      : books.length < total
+        ? `Select ${books.length} not on Kindle`
+        : "Select series";
+    btn.setAttribute("aria-label", `${btn.textContent}: ${group.name}`);
+  };
+  btn.addEventListener("click", () => {
+    if (allSelected()) {
+      books.forEach((b) => selectedBooks.delete(b.id));
+    } else {
+      books.forEach((b) => selectedBooks.set(b.id, b));
+    }
+    syncSelectedCards();
+    updateBottomBar();
+  });
+  el.syncButton();
+  el.appendChild(btn);
+  return el;
+}
+
+// Draws the grid. `books` can also hold { heading: group } entries, which
+// start a series.
 function renderGrid(books) {
   const grid = document.getElementById("book-grid");
 
@@ -857,6 +1001,10 @@ function renderGrid(books) {
 
   grid.innerHTML = "";
   books.forEach((book) => {
+    if (book.heading) {
+      grid.appendChild(buildSeriesHeading(book.heading));
+      return;
+    }
     const meta = book.media?.metadata ?? {};
     const title = meta.title ?? "Untitled";
     const author = meta.authorName ?? "Unknown";
@@ -883,13 +1031,6 @@ function renderGrid(books) {
     card.classList.toggle("selected", selectedBooks.has(book.id));
     card.classList.toggle("no-ebook", !hasEbook(book));
     card.dataset.id = book.id;
-
-    // ── On-Kindle indicator ──────────────────────────────────
-    // Match by ASIN first (definitive), fall back to sanitized title stem.
-    const asinKey = meta.asin ? `asin:${meta.asin}` : null;
-    const isOnKindle =
-      (asinKey !== null && kindleBookStems.has(asinKey)) ||
-      kindleBookStems.has(sanitizeTitle(title));
 
     // Cover element — use <img> with SVG icon fallback, or just the icon
     const coverEl = document.createElement("div");
@@ -921,7 +1062,7 @@ function renderGrid(books) {
     coverEl.appendChild(badge);
 
     // On-Kindle badge (bottom-left of cover)
-    if (isOnKindle) {
+    if (isOnKindle(book)) {
       const kindleBadge = document.createElement("div");
       kindleBadge.className = "on-kindle-badge";
       kindleBadge.setAttribute("aria-label", "Already on Kindle");
@@ -974,6 +1115,9 @@ function syncSelectedCards() {
   document.querySelectorAll(".book-card, .home-book-card").forEach((card) => {
     card.classList.toggle("selected", selectedBooks.has(card.dataset.id));
   });
+  document
+    .querySelectorAll(".series-heading")
+    .forEach((heading) => heading.syncButton?.());
 }
 
 function clearSelection() {
@@ -1230,10 +1374,9 @@ document.getElementById("btn-send").addEventListener("click", async () => {
     const succeededIds = new Set(succeeded.map((r) => r.itemId));
     for (const book of selectedBooks.values()) {
       if (!succeededIds.has(book.id)) continue;
-      const title = book.media?.metadata?.title;
       const asin = book.media?.metadata?.asin;
       if (asin) kindleBookStems.add(`asin:${asin}`);
-      if (title) kindleBookStems.add(sanitizeTitle(title));
+      kindleBookStems.add(`id:${book.id}`);
     }
 
     if (succeededIds.size > 0) {

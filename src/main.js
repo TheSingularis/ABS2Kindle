@@ -575,6 +575,39 @@ ipcMain.handle("get-books", async (_, { libraryId }) => {
   }
 });
 
+// Which books are in which series, and in what order. The server sends every
+// book in full; the renderer already has those, so only pass on the ids.
+ipcMain.handle("get-series", async (_, { libraryId }) => {
+  const { serverUrl } = settingsStore;
+  try {
+    const series = [];
+    const limit = 100;
+    for (let page = 0; ; page++) {
+      const result = await auth.withToken((token) =>
+        absRequest(
+          serverUrl,
+          token,
+          `libraries/${libraryId}/series?limit=${limit}&page=${page}&minified=1`,
+        ),
+      );
+      const results = result?.results ?? [];
+      for (const s of results) {
+        series.push({
+          id: s.id,
+          name: s.name ?? "",
+          books: (s.books ?? []).map((b) => ({
+            id: b.id,
+            sequence: b.sequence ?? null,
+          })),
+        });
+      }
+      if (results.length < limit) return { series };
+    }
+  } catch (e) {
+    return { error: e.message };
+  }
+});
+
 // The library list only shows an item's main ebook. This looks at the whole
 // item, so a comic kept as an extra file still counts.
 ipcMain.handle("has-sendable-file", async (_, { itemId }) => {

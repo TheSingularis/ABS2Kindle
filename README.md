@@ -35,6 +35,7 @@ ABS2Kindle is a desktop app for Linux and Windows. Pick books from your Audioboo
 ## Features
 
 - **Browse your library.** A Home view with your ABS shelves (Continue Series, Recently Added, Discover, Read Again) and an All Books grid with search, sort and filters.
+- **Send a whole series.** Sort by series and select every book you don't have on your Kindle yet with one click.
 - **Send in one click.** Select any number of books, across searches and libraries, and send them together. Up to three are prepared at once, with live progress for each.
 - **Covers on your Kindle.** Each book's ASIN (the ID that lets your Kindle match the book to Amazon's catalogue) is written into the file, so the Kindle shows the real cover.
 - **Comics.** CBZ, CBR and CB7 files are converted too, with Calibre or, if it's installed, [Kindle Comic Converter](https://github.com/ciromattia/kcc) (KCC).
@@ -141,11 +142,19 @@ Home shows the same shelves as the Audiobookshelf home page: **Continue Series**
 
 Every ebook, comic and PDF in the library as a grid. Use the toolbar to:
 
-- **Search** by title or author. Results update when you stop typing
-- **Sort** by date added (newest first), title or author
-- **Filter** to all ebooks, books with an ASIN, or books missing one. **No ebook** lists the audiobooks that are hidden because they have nothing to send
+- **Search** by title, author or series. Results update when you stop typing
+- **Sort** by date added (newest first), title, author or series
+- **Filter** to all ebooks, books that are not on your Kindle, books with an ASIN, or books missing one. **No ebook** lists the audiobooks that are hidden because they have nothing to send
 
 Books stay selected while you search, sort, filter or change view, so you can gather several and send them together. The bottom bar shows how many are selected. Click **Clear** to start again.
+
+#### Send a whole series
+
+1. Set the sort to **Series A→Z**. Each series has a heading, with its books in reading order.
+2. Click **Select series** in the heading. If some of the books are already on your Kindle, the button selects only the others, for example **Select 2 not on Kindle**.
+3. Click **Send to Kindle**.
+
+The button selects every ebook in the series, including books that your search or filter hides.
 
 Each cover can show two badges:
 
