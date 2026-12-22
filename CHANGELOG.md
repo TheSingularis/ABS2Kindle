@@ -10,6 +10,9 @@ Versions correspond to git tags.
 ## [Unreleased]
 
 ### Added
+- Sort your library by series. Each series gets a heading with its books in reading order, and one click selects the whole series to send. If part of the series is already on your Kindle, only the missing books are selected
+- **Not on Kindle** filter, to see what's left to send
+- Search now finds books by series name too
 - Library picker: if your server has more than one book library, choose which one to show from the sidebar. The app remembers your choice
 - **Clear** button beside the number of selected books
 - **No ebook** filter, to see the audiobooks that have nothing to send to a Kindle
@@ -21,6 +24,7 @@ Versions correspond to git tags.
 
 ### Fixed
 - Removing a book from your Kindle now asks first, and warns you when the file may be your only copy
+- Books with very long titles now show as on your Kindle once they're sent
 - Your selected books stay selected when you search, sort, filter, change view or refresh your Kindle
 
 ---

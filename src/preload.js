@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld("api", {
   // Libraries
   getLibraries: () => ipcRenderer.invoke("get-libraries"),
   getBooks: (opts) => ipcRenderer.invoke("get-books", opts),
+  getSeries: (opts) => ipcRenderer.invoke("get-series", opts),
   hasSendableFile: (opts) => ipcRenderer.invoke("has-sendable-file", opts),
   getPersonalized: (opts) => ipcRenderer.invoke("get-personalized", opts),
 
