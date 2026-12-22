@@ -394,9 +394,11 @@
                 </div>
                 <!-- Per-book rows -->
                 <div id="transfer-book-list"></div>
-                <!-- Close button — only visible when all done -->
-                <div id="transfer-footer" class="hidden">
-                    <button id="btn-transfer-close">Done</button>
+                <!-- Cancel shows while sending; Retry failed and Done show afterwards -->
+                <div id="transfer-footer">
+                    <button id="btn-transfer-cancel" class="secondary">Cancel</button>
+                    <button id="btn-transfer-retry" class="secondary hidden">Retry failed</button>
+                    <button id="btn-transfer-close" class="hidden">Done</button>
                 </div>
             </div>
         </div>

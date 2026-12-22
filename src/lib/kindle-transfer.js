@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const execFile = require("child_process").execFile;
+const { execFileCancellable } = require("./cancel");
 
 const DOLPHIN_BLOCKING_ERROR = "DOLPHIN_BLOCKING";
 const CALIBRE_NOT_FOUND_ERROR = "CALIBRE_NOT_FOUND";
@@ -65,15 +66,17 @@ function detectEbookFormat(filePath) {
 
 /**
  * Convert an EPUB to AZW3 using Calibre's ebook-convert.
- * Throws if ebook-convert is not installed or the conversion fails.
+ * Throws if ebook-convert is not installed or the conversion fails, or
+ * CANCELLED_ERROR if the optional AbortSignal stops it.
  */
-function convertEpubToAzw3(epubPath, azw3Path) {
+function convertEpubToAzw3(epubPath, azw3Path, { signal } = {}) {
   if (fs.existsSync(azw3Path)) fs.unlinkSync(azw3Path);
   return new Promise((resolve, reject) => {
-    execFile(
+    execFileCancellable(
       resolveEbookConvert(),
       [epubPath, azw3Path, "--output-profile=kindle_pw3"],
       { timeout: 180_000 },
+      signal,
       (err) => {
         if (!err) return resolve();
         if (err.code === "ENOENT")

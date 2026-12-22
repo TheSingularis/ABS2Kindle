@@ -1001,6 +1001,7 @@ const TXFER_STEP_LABELS = {
   error: "Error",
   "dolphin-blocking": "Device busy",
   "calibre-missing": "Calibre not found",
+  cancelled: "Not sent",
 };
 
 // Icon id for each step state.
@@ -1012,27 +1013,50 @@ const TXFER_STEP_ICON = {
   error: "x",
   "dolphin-blocking": "alert",
   "calibre-missing": "alert",
+  cancelled: "x",
 };
 
-function showTransferOverlay(itemIds) {
+// Statuses that end a book's row.
+const TXFER_FINAL = new Set([
+  "done",
+  "error",
+  "dolphin-blocking",
+  "calibre-missing",
+  "cancelled",
+]);
+
+// Shows "Cancel" while a send runs, then "Done", plus "Retry failed" if any
+// books failed.
+function setTransferButtons({ sending, canRetry = false }) {
+  const cancelBtn = document.getElementById("btn-transfer-cancel");
+  const retryBtn = document.getElementById("btn-transfer-retry");
+  cancelBtn.disabled = false;
+  retryBtn.disabled = false;
+  cancelBtn.classList.toggle("hidden", !sending);
+  retryBtn.classList.toggle("hidden", sending || !canRetry);
+  document
+    .getElementById("btn-transfer-close")
+    .classList.toggle("hidden", sending);
+}
+
+function showTransferOverlay(books) {
   const overlay = document.getElementById("transfer-overlay");
   const listEl = document.getElementById("transfer-book-list");
   const fill = document.getElementById("transfer-progress-fill");
   const countLabel = document.getElementById("transfer-count-label");
   const titleEl = document.getElementById("transfer-title");
-  const footer = document.getElementById("transfer-footer");
 
   txferRowMap.clear();
   listEl.innerHTML = "";
   fill.style.width = "0%";
   titleEl.textContent = "Sending to Kindle…";
-  countLabel.textContent = `0 / ${itemIds.length}`;
-  footer.classList.add("hidden");
+  countLabel.textContent = `0 / ${books.length}`;
+  setTransferButtons({ sending: true });
   overlay.classList.remove("hidden");
 
-  for (const id of itemIds) {
-    const book = selectedBooks.get(id);
-    const title = book?.media?.metadata?.title ?? id;
+  for (const book of books) {
+    const id = book.id;
+    const title = book.media?.metadata?.title ?? id;
 
     const row = document.createElement("div");
     row.className = "txfer-row";
@@ -1070,6 +1094,7 @@ function updateTransferRow(itemId, status, title, error, current, total) {
 
   if (entry) {
     const { row, iconWrap, stepEl } = entry;
+    row.dataset.status = status;
 
     // Update step label
     if (status === "calibre-missing") {
@@ -1100,7 +1125,7 @@ function updateTransferRow(itemId, status, title, error, current, total) {
       status === "calibre-missing"
     ) {
       row.classList.add("txfer-error");
-    } else {
+    } else if (status !== "cancelled") {
       row.classList.add("txfer-active");
     }
 
@@ -1113,10 +1138,8 @@ function updateTransferRow(itemId, status, title, error, current, total) {
   }
 
   // Update overall progress bar — count how many rows are terminal
-  const doneCount = Array.from(txferRowMap.values()).filter(
-    (e) =>
-      e.row.classList.contains("txfer-done") ||
-      e.row.classList.contains("txfer-error"),
+  const doneCount = Array.from(txferRowMap.values()).filter((e) =>
+    TXFER_FINAL.has(e.row.dataset.status),
   ).length;
 
   if (total > 0) {
@@ -1125,11 +1148,9 @@ function updateTransferRow(itemId, status, title, error, current, total) {
   }
 }
 
-function finalizeTransferOverlay(succeeded, failed) {
+function finalizeTransferOverlay(succeeded, failed, cancelled) {
   const titleEl = document.getElementById("transfer-title");
-  const footer = document.getElementById("transfer-footer");
   const fill = document.getElementById("transfer-progress-fill");
-  const total = txferRowMap.size;
 
   fill.style.width = "100%";
 
@@ -1140,6 +1161,12 @@ function finalizeTransferOverlay(succeeded, failed) {
   } else if (calibreMissing) {
     titleEl.textContent =
       "Calibre is required — see download link in book rows";
+  } else if (cancelled.length > 0) {
+    const parts = [];
+    if (succeeded.length > 0) parts.push(`${succeeded.length} sent`);
+    if (failed.length > 0) parts.push(`${failed.length} failed`);
+    parts.push(`${cancelled.length} not sent`);
+    titleEl.textContent = `Cancelled: ${parts.join(", ")}`;
   } else if (failed.length === 0) {
     titleEl.textContent = `${succeeded.length} book${succeeded.length > 1 ? "s" : ""} sent successfully`;
   } else if (succeeded.length === 0) {
@@ -1148,22 +1175,92 @@ function finalizeTransferOverlay(succeeded, failed) {
     titleEl.textContent = `${succeeded.length} sent, ${failed.length} failed`;
   }
 
-  footer.classList.remove("hidden");
+  setTransferButtons({ sending: false, canRetry: failed.length > 0 });
 }
 
 document.getElementById("btn-transfer-close").addEventListener("click", () => {
   document.getElementById("transfer-overlay").classList.add("hidden");
 });
 
-document.getElementById("btn-send").addEventListener("click", async () => {
-  if (selectedBooks.size === 0 || !selectedKindle) return;
+document.getElementById("btn-transfer-cancel").addEventListener("click", () => {
+  document.getElementById("btn-transfer-cancel").disabled = true;
 
+  // A copy that has started is allowed to finish, so no half-copied book is
+  // left on the Kindle. Every other unfinished book stops now.
+  let copying = false;
+  for (const { row, stepEl } of txferRowMap.values()) {
+    if (row.dataset.status === "copying") copying = true;
+    else if (!TXFER_FINAL.has(row.dataset.status))
+      stepEl.textContent = "Cancelling…";
+  }
+  document.getElementById("transfer-title").textContent = copying
+    ? "Cancelling after this copy finishes…"
+    : "Cancelling…";
+
+  window.api.cancelSend();
+});
+
+// The last send, for "Retry failed": the books that failed, the Kindle they
+// were going to, and the Kindle scan that runs after each send.
+let lastSend = { failedBooks: [], device: null, scan: Promise.resolve() };
+
+// The Kindle from the last send as the latest scan sees it. Its path can
+// change when it's plugged in again, so match on the name.
+function findLastSendKindle() {
+  const { device } = lastSend;
+  return detectedKindles.find(
+    (d) =>
+      !d.error &&
+      d.name === device.name &&
+      d.storageName === device.storageName,
+  );
+}
+
+document
+  .getElementById("btn-transfer-retry")
+  .addEventListener("click", async () => {
+    const retryBtn = document.getElementById("btn-transfer-retry");
+    const closeBtn = document.getElementById("btn-transfer-close");
+    const titleEl = document.getElementById("transfer-title");
+    retryBtn.disabled = true;
+    closeBtn.disabled = true;
+    titleEl.textContent = "Looking for your Kindle…";
+
+    let device = null;
+    try {
+      // A scan uses the same connection as a copy, so let it finish first.
+      await lastSend.scan;
+      device = findLastSendKindle();
+      if (!device) {
+        await refreshKindles();
+        device = findLastSendKindle();
+      }
+    } catch (_) {
+      // Treated as "not found" below.
+    }
+    retryBtn.disabled = false;
+    closeBtn.disabled = false;
+
+    if (!device) {
+      titleEl.textContent = `Connect ${lastSend.device.name}, then retry`;
+      return;
+    }
+    await sendBooks(lastSend.failedBooks, device);
+  });
+
+document.getElementById("btn-send").addEventListener("click", () => {
+  if (selectedBooks.size === 0 || !selectedKindle) return;
+  sendBooks(Array.from(selectedBooks.values()), selectedKindle);
+});
+
+// Send books to a Kindle and show the progress. Used by the Send button and
+// by "Retry failed".
+async function sendBooks(books, device) {
   const btn = document.getElementById("btn-send");
   const label = document.getElementById("selection-label");
   btn.disabled = true;
 
-  const itemIds = Array.from(selectedBooks.keys());
-  showTransferOverlay(itemIds);
+  showTransferOverlay(books);
 
   const removeListener = window.api.onTransferProgress(
     ({ current, total, itemId, status, title, error }) => {
@@ -1180,25 +1277,30 @@ document.getElementById("btn-send").addEventListener("click", async () => {
     },
   );
 
+  let cancelledIds = new Set();
   try {
-    const results = await window.api.sendToKindle({
-      itemIds,
-      kindleDocumentsPath: selectedKindle.documentsPath,
-      device: selectedKindle,
+    const { results } = await window.api.sendToKindle({
+      itemIds: books.map((b) => b.id),
+      kindleDocumentsPath: device.documentsPath,
+      device,
     });
 
     removeListener();
 
-    const succeeded = results.results.filter((r) => r.ok);
-    const failed = results.results.filter((r) => !r.ok);
+    const succeeded = results.filter((r) => r.ok);
+    const cancelled = results.filter((r) => r.error === "cancelled");
+    const failed = results.filter((r) => !r.ok && r.error !== "cancelled");
     const dolphinBlocking = failed.some((r) => r.error === "dolphin-blocking");
+    const failedIds = new Set(failed.map((r) => r.itemId));
+    cancelledIds = new Set(cancelled.map((r) => r.itemId));
+    lastSend.failedBooks = books.filter((b) => failedIds.has(b.id));
 
-    finalizeTransferOverlay(succeeded, failed);
+    finalizeTransferOverlay(succeeded, failed, cancelled);
 
     if (dolphinBlocking) {
       label.innerHTML = `${iconHtml("alert")} Dolphin may be holding the device. Close any Dolphin windows showing your Kindle and try again.`;
     } else if (failed.length === 0) {
-      label.innerHTML = `${iconHtml("check")} ${succeeded.length} book${succeeded.length > 1 ? "s" : ""} sent to ${selectedKindle.name}`;
+      label.innerHTML = `${iconHtml("check")} ${succeeded.length} book${succeeded.length > 1 ? "s" : ""} sent to ${device.name}`;
     } else if (succeeded.length === 0) {
       label.innerHTML = `${iconHtml("x")} All ${failed.length} transfers failed`;
     } else {
@@ -1208,7 +1310,7 @@ document.getElementById("btn-send").addEventListener("click", async () => {
     // Optimistically mark successfully-sent books as on-Kindle and re-render
     // badges immediately — no network refresh needed.
     const succeededIds = new Set(succeeded.map((r) => r.itemId));
-    for (const book of selectedBooks.values()) {
+    for (const book of books) {
       if (!succeededIds.has(book.id)) continue;
       const title = book.media?.metadata?.title;
       const asin = book.media?.metadata?.asin;
@@ -1224,16 +1326,26 @@ document.getElementById("btn-send").addEventListener("click", async () => {
   } catch (e) {
     removeListener();
     label.innerHTML = `${iconHtml("x")} Transfer failed: ${e.message}`;
-    finalizeTransferOverlay([], [{ error: e.message }]);
+    lastSend.failedBooks = books;
+    finalizeTransferOverlay([], [{ error: e.message }], []);
   }
 
-  // Clear selection regardless of outcome
+  // Clear the selection, but keep cancelled books selected so the person can
+  // send them later without finding them again.
   clearSelection();
   btn.disabled = true;
+  if (cancelledIds.size > 0) {
+    for (const book of books) {
+      if (cancelledIds.has(book.id)) selectedBooks.set(book.id, book);
+    }
+    syncSelectedCards();
+    updateBottomBar();
+  }
 
   // Refresh Kindle sidebar book count to reflect new files
-  refreshKindles();
-});
+  lastSend.device = device;
+  lastSend.scan = refreshKindles();
+}
 
 // ── Settings & Auth ───────────────────────────────────────────
 

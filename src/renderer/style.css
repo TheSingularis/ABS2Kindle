@@ -1552,10 +1552,11 @@ button.secondary:hover {
     color: #ef4444;
 }
 
-/* Footer with close button */
+/* Footer: Cancel while sending, then Retry failed and Done */
 #transfer-footer {
     display: flex;
     justify-content: flex-end;
+    gap: 8px;
     border-top: 1px solid var(--border);
     padding-top: 12px;
     margin-top: -4px;

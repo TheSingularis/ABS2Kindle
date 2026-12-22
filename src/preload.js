@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld("api", {
   // Kindle
   detectKindles: () => ipcRenderer.invoke("detect-kindles"),
   sendToKindle: (opts) => ipcRenderer.invoke("send-to-kindle", opts),
+  cancelSend: () => ipcRenderer.invoke("cancel-send"),
   listKindleBooks: (opts) => ipcRenderer.invoke("list-kindle-books", opts),
   deleteKindleBook: (opts) => ipcRenderer.invoke("delete-kindle-book", opts),
   onTransferProgress: (callback) => {
