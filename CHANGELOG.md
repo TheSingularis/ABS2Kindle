@@ -11,6 +11,8 @@ Versions correspond to git tags.
 
 ### Added
 - ABS2Kindle asks before it closes while books are still being sent, so you don't end up with a half-copied book by accident
+- New Help tab in Settings. **Copy Diagnostics** copies your app and system versions, a few settings and the recent log, ready to paste into a problem report. Your server address, API key, sign-in tokens and book titles are left out
+- ABS2Kindle now keeps a small log of what it does, so problems can be traced after they happen. It never grows past about 1 MB, and **Open Log Folder** on the Help tab shows you where it is
 
 ### Fixed
 - Two different books with the same title no longer overwrite each other on the Kindle. The second one gets its author added to the file name. All other file names stay the same
