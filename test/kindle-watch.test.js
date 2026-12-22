@@ -9,6 +9,7 @@ const path = require("path");
 const {
   createKindleWatcher,
   linuxPresence,
+  windowsPresence,
 } = require("../src/lib/kindle-watch");
 const { createKindleActivity, flushToDrive } = require("../src/lib/kindle-activity");
 
@@ -161,6 +162,12 @@ test("linuxPresence: finds Amazon USB devices and Kindle mounts only", () => {
   assert.match(look(), /^mount:.*\/Kindle\nusb:1-2:8$/);
   fs.rmSync(root, { recursive: true });
 });
+
+test(
+  "windowsPresence: the Plug and Play query works, with no Kindle connected",
+  { skip: process.platform !== "win32" && "needs Windows" },
+  async () => assert.strictEqual(await windowsPresence(), ""),
+);
 
 // ── Activity ─────────────────────────────────────────────────
 
