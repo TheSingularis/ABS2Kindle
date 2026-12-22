@@ -9,6 +9,18 @@ Versions correspond to git tags.
 
 ## [Unreleased]
 
+### Added
+- Windows: Kindles that show up as a drive letter, which older models do, are now found
+- Windows: a Kindle you have renamed is now found
+
+### Fixed
+- Linux: ABS2Kindle no longer disappears from your app menu after the first launch when installed from the .deb, .rpm or pacman package. The hidden entry left by older versions is removed the next time you start the app
+- KDE: books with a `$` in the title, such as *The $100 Startup*, can now be removed from the Kindle
+- KDE: a book's title can no longer run commands on your computer when you remove the book
+- KDE: removing a book whose name contains `#` or `%` now removes only that book
+- Windows: when the check for a Kindle fails or gets stuck, the app now says so and gives the reason, instead of showing "No Kindle detected" or "Scanning…" forever
+- Linux: a connected phone is no longer mistaken for a Kindle
+
 ---
 
 ## [v0.2.5] — 2026-12-18

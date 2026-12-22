@@ -1,7 +1,22 @@
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
-const { execFile } = require("child_process");
+const { execFile, execFileSync, spawnSync } = require("child_process");
+const { kioJoin, runCommand, runKioclient } = require("./kio");
+const {
+  identifyDevice,
+  keepKindles,
+  vendorIdFromUdi,
+  vendorIdFromBusAddress,
+} = require("./kindle-identify");
+
+const listDir = (dir) => {
+  try {
+    return fs.readdirSync(dir);
+  } catch (_) {
+    return [];
+  }
+};
 
 /**
  * Build a device entry object for GVFS/USB/jmtpfs mounts.
@@ -24,8 +39,20 @@ function buildDeviceEntry(mountPath, rawName, documentsPath) {
 }
 
 /**
+ * What a GVFS mount name says about the device. New GVFS versions use the USB
+ * serial string ("Amazon_Kindle_G000…"), old ones the address ("[usb:001,005]").
+ */
+function identifyGvfsMount(rawName, rootFolders) {
+  if (/amazon|kindle/i.test(rawName)) return "kindle";
+  const usb = rawName.match(/\[usb:(\d+),(\d+)\]/);
+  return identifyDevice({
+    vendorId: usb && vendorIdFromBusAddress(usb[1], usb[2]),
+    rootFolders,
+  });
+}
+
+/**
  * Detect Kindles via GVFS FUSE mounts (GNOME/non-KDE) and USB mass storage.
- * Also handles Windows drive-letter detection.
  */
 function findKindleMounts() {
   const platform = process.platform;
@@ -34,6 +61,7 @@ function findKindleMounts() {
   if (platform === "linux") {
     const uid = process.getuid();
     const gvfsBase = `/run/user/${uid}/gvfs`;
+    const gvfs = [];
 
     try {
       if (fs.existsSync(gvfsBase)) {
@@ -53,18 +81,24 @@ function findKindleMounts() {
             rawName = entry;
           }
 
-          try {
-            for (const storage of fs.readdirSync(mountPath)) {
-              const storagePath = `${mountPath}/${storage}`;
-              const documentsPath = `${storagePath}/documents`;
-              if (fs.existsSync(documentsPath)) {
-                found.push(buildDeviceEntry(storagePath, rawName, documentsPath));
-              }
+          const storagePaths = listDir(mountPath).map((s) => `${mountPath}/${s}`);
+          const identity = identifyGvfsMount(rawName, storagePaths.flatMap(listDir));
+          if (identity === "other") continue;
+
+          for (const storagePath of storagePaths) {
+            const documentsPath = `${storagePath}/documents`;
+            if (fs.existsSync(documentsPath)) {
+              gvfs.push({
+                identity,
+                device: buildDeviceEntry(storagePath, rawName, documentsPath),
+              });
             }
-          } catch (_) {}
+          }
         }
       }
     } catch (_) {}
+
+    found.push(...keepKindles(gvfs));
 
     // Classic USB mass storage fallback (older Kindles or manual mounts)
     const username = os.userInfo().username;
@@ -101,139 +135,233 @@ function findKindleMounts() {
  * Returns device objects with a kioDocumentsUri that kioclient5 can write to
  * without conflicting with kmtpd's USB interface ownership.
  */
-function findKmtpdDevices() {
-  const { execSync, exec } = require("child_process");
-  const found = [];
-
-  const dbusGet = (objPath, method, ...args) => {
+async function findKmtpdDevices() {
+  const dbusGet = async (objPath, method, ...args) => {
     try {
-      return execSync(
-        ["dbus-send", "--session", "--print-reply", "--dest=org.kde.kiod6",
-          objPath, method, ...args].join(" "),
-        { encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"] },
+      return await runCommand(
+        "dbus-send",
+        ["--session", "--print-reply", "--dest=org.kde.kiod6", objPath, method, ...args],
+        { timeout: 3000 },
       );
     } catch {
       return null;
     }
   };
+  const getProps = (objPath, iface) =>
+    dbusGet(objPath, "org.freedesktop.DBus.Properties.GetAll", `string:${iface}`);
+  const objectPaths = (reply) =>
+    [...reply.matchAll(/object path "([^"]+)"/g)].map((m) => m[1]);
+  // dbus-send doesn't escape quotes inside a value, so read to the last one.
+  const stringProp = (props, name) =>
+    (props.match(new RegExp(`"${name}"\\s+variant\\s+string "(.*)"`)) || [])[1] || null;
+  const ls = async (uri) => {
+    try {
+      return await runKioclient(["ls", uri]);
+    } catch {
+      return null; // the folder doesn't exist, or the device is locked
+    }
+  };
 
-  const devicesOut = dbusGet("/modules/kmtpd", "org.kde.kmtp.Daemon.listDevices");
-  if (!devicesOut) return found;
+  const devicesOut = await dbusGet("/modules/kmtpd", "org.kde.kmtp.Daemon.listDevices");
+  if (!devicesOut) return [];
 
-  const devicePaths = [...devicesOut.matchAll(/object path "([^"]+)"/g)].map((m) => m[1]);
-
-  for (const devPath of devicePaths) {
-    const devProps = dbusGet(
-      devPath,
-      "org.freedesktop.DBus.Properties.GetAll",
-      'string:"org.kde.kmtp.Device"',
-    );
+  const found = [];
+  for (const devPath of objectPaths(devicesOut)) {
+    const devProps = await getProps(devPath, "org.kde.kmtp.Device");
     if (!devProps) continue;
-    const nameMatch = devProps.match(/"friendlyName"[\s\S]*?string "([^"]+)"/);
-    const deviceName = nameMatch ? nameMatch[1] : "Kindle";
+    const friendlyName = stringProp(devProps, "friendlyName");
+    const deviceName = friendlyName || "Kindle";
+    const vendorId = vendorIdFromUdi(stringProp(devProps, "udi"));
 
-    const storagesOut = dbusGet(devPath, "org.kde.kmtp.Device.listStorages");
+    // Name and USB vendor cost nothing. Rule out phones before opening them.
+    let identity = identifyDevice({ name: friendlyName, vendorId });
+    if (identity === "other") continue;
+
+    const storagesOut = await dbusGet(devPath, "org.kde.kmtp.Device.listStorages");
     if (!storagesOut) continue;
-    const storagePaths = [...storagesOut.matchAll(/object path "([^"]+)"/g)].map((m) => m[1]);
 
-    for (const storagePath of storagePaths) {
-      const storageProps = dbusGet(
-        storagePath,
-        "org.freedesktop.DBus.Properties.GetAll",
-        'string:"org.kde.kmtp.Storage"',
-      );
+    const storages = [];
+    for (const storagePath of objectPaths(storagesOut)) {
+      const storageProps = await getProps(storagePath, "org.kde.kmtp.Storage");
       if (!storageProps) continue;
-      const descMatch = storageProps.match(/"description"[\s\S]*?string "([^"]+)"/);
-      const storageName = descMatch ? descMatch[1] : "Internal Storage";
+      const storageName = stringProp(storageProps, "description") || "Internal Storage";
+      storages.push({ storageName, uri: kioJoin("mtp:/", deviceName, storageName) });
+    }
 
-      const kioDocumentsUri = `mtp:/${deviceName}/${storageName}/documents`;
-      try {
-        execSync(`kioclient5 --noninteractive ls "${kioDocumentsUri}"`, {
-          encoding: "utf8",
-          timeout: 5000,
-          stdio: ["ignore", "ignore", "ignore"],
-        });
-      } catch {
-        continue; // no documents folder on this storage
+    if (identity === "unknown") {
+      const rootFolders = [];
+      for (const { uri } of storages) {
+        const lsOut = (await ls(uri)) || "";
+        rootFolders.push(...lsOut.split("\n").map((l) => l.trim()));
       }
+      identity = identifyDevice({ rootFolders });
+      if (identity === "other") continue;
+    }
 
-      let bookCount = 0;
-      try {
-        const lsOut = execSync(`kioclient5 --noninteractive ls "${kioDocumentsUri}"`, {
-          encoding: "utf8",
-          timeout: 5000,
-        });
-        bookCount = (lsOut.match(/\.(epub|mobi|azw3|azw|pdf)\n/gi) || []).length;
-      } catch (_) {}
+    for (const { storageName, uri } of storages) {
+      const kioDocumentsUri = kioJoin(uri, "documents");
+      const lsOut = await ls(kioDocumentsUri);
+      if (lsOut === null) continue; // no documents folder on this storage
 
       found.push({
-        name: deviceName,
-        storageName,
-        documentsPath: kioDocumentsUri, // sentinel for renderer display
-        kioDocumentsUri,
-        bookCount,
-        via: "kmtpd",
+        identity,
+        device: {
+          name: deviceName,
+          storageName,
+          documentsPath: kioDocumentsUri, // sentinel for renderer display
+          kioDocumentsUri,
+          bookCount: (lsOut.match(/\.(epub|mobi|azw3|azw|pdf)\n/gi) || []).length,
+          via: "kmtpd",
+        },
       });
     }
   }
 
-  return found;
+  return keepKindles(found);
 }
 
-function findKindleMountsWindows() {
-  return new Promise((resolve) => {
-    const script = `
-      $shell = New-Object -ComObject Shell.Application
-      $items = $shell.NameSpace(17).Items()
-      foreach ($item in $items) {
-        if ($item.Name -like '*Kindle*') {
-          $folder = $item.GetFolder
-          foreach ($storage in $folder.Items()) {
-            $storageFolder = $storage.GetFolder
-            foreach ($sub in $storageFolder.Items()) {
-              if ($sub.Name -eq 'documents') {
-                $docFolder = $sub.GetFolder
-                $bookCount = 0
-                foreach ($f in $docFolder.Items()) {
-                  $n = $f.Name
-                  if ($n -like '*.epub' -or $n -like '*.mobi' -or $n -like '*.azw3' -or $n -like '*.azw' -or $n -like '*.pdf') {
-                    $bookCount++
-                  }
-                }
-                Write-Output "$($item.Name)|$($storage.Name)|$bookCount"
-              }
-            }
+const WINDOWS_SCAN_TIMEOUT_MS = 90000;
+
+/**
+ * Lists Kindles as one line of JSON each: { kind, name, storage, root, books }.
+ * A Kindle that is there but can't be read gives { kind: "error", message }.
+ *
+ *  - Drive letters: older Kindles, which act as USB drives. Windows shows the
+ *    drive's label, or the folder has files only a Kindle makes.
+ *  - MTP: known by name, or by Amazon's USB vendor ID in the device path, or by
+ *    a "system" folder beside "documents" when the path has no vendor ID.
+ */
+const WINDOWS_SCAN_SCRIPT = `
+  $ErrorActionPreference = 'Stop'
+  try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}
+  $bookPattern = '\\.(epub|mobi|azw3|azw|pdf)$'
+
+  foreach ($drive in [System.IO.DriveInfo]::GetDrives()) {
+    try {
+      if ($drive.DriveType -ne 'Removable' -or -not $drive.IsReady) { continue }
+      $root = $drive.RootDirectory.FullName
+      $docs = Join-Path $root 'documents'
+      if (-not (Test-Path -LiteralPath $docs -PathType Container)) { continue }
+      $label = $drive.VolumeLabel
+      $isKindle = $label -like '*Kindle*'
+      foreach ($mark in 'thumbnails', 'collections.json', 'userannotationlog') {
+        if (Test-Path -LiteralPath (Join-Path (Join-Path $root 'system') $mark)) { $isKindle = $true }
+      }
+      if (-not $isKindle) { continue }
+      $books = @(Get-ChildItem -LiteralPath $docs -File | Where-Object { $_.Name -match $bookPattern }).Count
+      if (-not $label) { $label = 'Kindle' }
+      @{ kind = 'drive'; name = $label; root = $root; books = $books } | ConvertTo-Json -Compress
+    } catch {
+      [Console]::Error.WriteLine("Drive $($drive.Name): $($_.Exception.Message)")
+    }
+  }
+
+  $shell = New-Object -ComObject Shell.Application
+  foreach ($item in $shell.NameSpace(17).Items()) {
+    $name = $item.Name
+    $devicePath = "$($item.Path)"
+    if ($devicePath -match '^[A-Za-z]:') { continue }
+    $isNamed = $name -like '*Kindle*'
+    $isAmazon = $devicePath -match 'vid_1949'
+    if (-not $isNamed -and -not $isAmazon) {
+      # Skip other USB devices, and anything that isn't a device at all.
+      if ($devicePath -match 'vid_[0-9a-f]{4}') { continue }
+      if (-not $devicePath.Contains('\\?\')) { continue }
+    }
+    try {
+      $rootNames = @()
+      $candidates = @()
+      foreach ($storage in $item.GetFolder.Items()) {
+        $folder = $storage.GetFolder
+        if (-not $folder) { continue }
+        foreach ($sub in $folder.Items()) {
+          $rootNames += $sub.Name
+          if ($sub.Name -eq 'documents') {
+            $candidates += , @{ storage = $storage.Name; docs = $sub }
           }
         }
       }
-    `;
+      if (-not $isNamed) {
+        if ($rootNames -contains 'Android' -or $rootNames -contains 'DCIM') { continue }
+        if (-not $isAmazon -and $rootNames -notcontains 'system') { continue }
+      }
+      foreach ($c in $candidates) {
+        $books = 0
+        foreach ($f in $c.docs.GetFolder.Items()) {
+          if ($f.Name -match $bookPattern) { $books++ }
+        }
+        @{ kind = 'mtp'; name = $name; storage = $c.storage; books = $books } | ConvertTo-Json -Compress
+      }
+    } catch {
+      $message = "$($name): $($_.Exception.Message)"
+      if ($isNamed -or $isAmazon) {
+        @{ kind = 'error'; message = $message } | ConvertTo-Json -Compress
+      } else {
+        [Console]::Error.WriteLine($message)
+      }
+    }
+  }
+`;
+
+/**
+ * Turn the scan's output into device objects. Throws when no Kindle was found
+ * and something went wrong, so the app can say so instead of "No Kindle".
+ */
+function parseWindowsScan(err, stdout, stderr) {
+  const devices = [];
+  const errors = [];
+  for (const line of (stdout || "").replace(/^\uFEFF/, "").split("\n")) {
+    if (!line.trim()) continue;
+    let r;
+    try {
+      r = JSON.parse(line);
+    } catch (_) {
+      continue; // cut off by the time limit
+    }
+    if (r.kind === "error") {
+      errors.push(r.message);
+    } else if (r.kind === "drive") {
+      devices.push({
+        name: r.name,
+        path: r.root,
+        documentsPath: path.win32.join(r.root, "documents"),
+        bookCount: r.books,
+      });
+    } else if (r.kind === "mtp") {
+      devices.push({
+        name: r.name,
+        deviceName: r.name,
+        storageName: r.storage,
+        path: null, // no real fs path on Windows MTP
+        documentsPath: null, // transfer handled via PowerShell
+        bookCount: r.books,
+        isMtpWindows: true, // flag so send handler knows to use PowerShell copy
+      });
+    }
+  }
+
+  if (devices.length > 0) return devices;
+  if (err && err.killed) {
+    throw new Error("Windows took too long to answer.");
+  }
+  if (errors.length > 0) throw new Error(errors.join(" "));
+  if (err) throw new Error((stderr || "").trim() || err.message);
+  return [];
+}
+
+function findKindleMountsWindows() {
+  return new Promise((resolve, reject) => {
     execFile(
       "powershell",
-      ["-NoProfile", "-NonInteractive", "-Command", script],
+      ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_SCAN_SCRIPT],
+      { timeout: WINDOWS_SCAN_TIMEOUT_MS, windowsHide: true },
       (err, stdout, stderr) => {
-        // console.log("stdout:", stdout);
-        // console.log("stderr:", stderr);
-        if (err || !stdout.trim()) return resolve([]);
-
-        const results = stdout
-          .trim()
-          .split("\n")
-          .map((line) => line.trim())
-          .filter(Boolean)
-          .map((line) => {
-            const [deviceName, storageName, bookCount] = line.split("|");
-            return {
-              name: deviceName,
-              deviceName,
-              storageName,
-              path: null, // no real fs path on Windows MTP
-              documentsPath: null, // transfer handled via PowerShell
-              bookCount: parseInt(bookCount) || 0,
-              isMtpWindows: true, // flag so send handler knows to use PowerShell copy
-            };
-          });
-
-        resolve(results);
+        if (stderr && stderr.trim()) console.warn("Kindle scan:", stderr.trim());
+        try {
+          resolve(parseWindowsScan(err, stdout, stderr));
+        } catch (e) {
+          reject(e);
+        }
       },
     );
   });
@@ -243,29 +371,38 @@ function findKindleMountsWindows() {
  * Detect Kindles via jmtpfs FUSE mounts (non-KDE fallback).
  */
 function findJmtpfsDevices() {
-  const { execSync, spawnSync } = require("child_process");
   const found = [];
+  const unmount = (dir) => {
+    try {
+      execFileSync("fusermount", ["-u", dir], { stdio: "ignore" });
+    } catch (_) {}
+  };
 
   let listOutput = "";
   try {
     const result = spawnSync("jmtpfs", ["-l"], { encoding: "utf8", timeout: 5000 });
     listOutput = result.stdout + result.stderr;
   } catch {
-    return found;
+    return [];
   }
 
   const deviceLines = listOutput.split("\n").filter((l) => /^\d+,/.test(l.trim()));
-  if (deviceLines.length === 0) return found;
+  if (deviceLines.length === 0) return [];
 
   for (const line of deviceLines) {
     const parts = line.split(",").map((s) => s.trim());
-    const [busNum, devNum, , , product, vendor] = parts;
+    const [busNum, devNum, , vendorId, product, vendor] = parts;
+
+    // Rule out phones before mounting: a mount takes them from the desktop.
+    let identity = identifyDevice({ name: product, vendorId });
+    if (identity === "other") continue;
+
     const displayName = [vendor, product].filter(Boolean).join(" ").trim() || "Kindle";
 
     const mountDir = path.join(os.tmpdir(), `abs2kindle_mtp_${busNum}_${devNum}`);
     try {
       fs.mkdirSync(mountDir, { recursive: true });
-      try { execSync(`fusermount -u "${mountDir}"`, { stdio: "ignore" }); } catch (_) {}
+      unmount(mountDir);
 
       const mount = spawnSync("jmtpfs", [`-device=${busNum},${devNum}`, mountDir], {
         encoding: "utf8",
@@ -276,13 +413,25 @@ function findJmtpfsDevices() {
         continue;
       }
 
+      if (identity === "unknown") {
+        const rootFolders = listDir(mountDir).flatMap((s) => listDir(path.join(mountDir, s)));
+        identity = identifyDevice({ rootFolders });
+        if (identity === "other") {
+          unmount(mountDir);
+          continue;
+        }
+      }
+
       const scanDirs = (base, depth = 0) => {
         if (depth > 2) return;
         try {
           for (const entry of fs.readdirSync(base)) {
             const full = path.join(base, entry);
             if (entry.toLowerCase() === "documents") {
-              found.push(buildDeviceEntry(path.dirname(full), displayName, full));
+              found.push({
+                identity,
+                device: buildDeviceEntry(path.dirname(full), displayName, full),
+              });
               return;
             }
             try {
@@ -297,7 +446,15 @@ function findJmtpfsDevices() {
     }
   }
 
-  return found;
+  return keepKindles(found);
 }
 
-module.exports = { findKindleMounts, findKmtpdDevices, findJmtpfsDevices, findKindleMountsWindows };
+module.exports = {
+  findKindleMounts,
+  findKmtpdDevices,
+  findJmtpfsDevices,
+  findKindleMountsWindows,
+  identifyGvfsMount,
+  parseWindowsScan,
+  WINDOWS_SCAN_SCRIPT,
+};

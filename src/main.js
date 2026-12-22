@@ -69,6 +69,8 @@ const {
   findKmtpdDevices,
   findJmtpfsDevices,
 } = require("./lib/kindle-detect");
+const { kioJoin, runKioclient } = require("./lib/kio");
+const { removeHiddenMenuEntry } = require("./lib/linux-menu-cleanup");
 const {
   DOLPHIN_BLOCKING_ERROR,
   CALIBRE_NOT_FOUND_ERROR,
@@ -165,59 +167,6 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, "renderer/index.html"));
   mainWindow = win;
-}
-
-// ── Linux protocol handler (.desktop + socat wrapper) ────────
-function registerLinuxProtocol() {
-  if (process.platform !== "linux") return;
-  const { execSync } = require("child_process");
-  const desktopDir = path.join(os.homedir(), ".local", "share", "applications");
-  const desktopPath = path.join(desktopDir, "abs2kindle.desktop");
-  const wrapperPath = path.join(desktopDir, "abs2kindle-url-handler.sh");
-
-  // Tiny shell script: forwards the URL to the running app via the Unix socket.
-  // Uses node (always available in this app's context) to write + close cleanly.
-  const wrapperScript =
-    [
-      "#!/bin/sh",
-      `# Forwards abs2kindle:// URLs to the running ABS2Kindle instance via socket`,
-      `SOCK="${path.join(os.tmpdir(), "abs2kindle.sock")}"`,
-      `URL="$1"`,
-      `if command -v socat >/dev/null 2>&1; then`,
-      `  printf '%s' "$URL" | socat -t1 - UNIX-CONNECT:"$SOCK"`,
-      `elif command -v node >/dev/null 2>&1; then`,
-      `  node -e "const n=require('net'),c=n.createConnection('$SOCK',()=>{c.end(process.argv[1])});c.on('error',()=>{})" "$URL"`,
-      `else`,
-      `  printf '%s' "$URL" | nc -q1 -U "$SOCK" 2>/dev/null || printf '%s' "$URL" | nc -U "$SOCK"`,
-      `fi`,
-    ].join("\n") + "\n";
-
-  const desktopContents =
-    [
-      "[Desktop Entry]",
-      "Name=ABS2Kindle",
-      "Type=Application",
-      `Exec=${wrapperPath} %u`,
-      "MimeType=x-scheme-handler/abs2kindle;",
-      "NoDisplay=true",
-    ].join("\n") + "\n";
-
-  try {
-    fs.mkdirSync(desktopDir, { recursive: true });
-    fs.writeFileSync(wrapperPath, wrapperScript);
-    fs.chmodSync(wrapperPath, 0o755);
-    fs.writeFileSync(desktopPath, desktopContents);
-    execSync(
-      `xdg-mime default abs2kindle.desktop x-scheme-handler/abs2kindle`,
-      { stdio: "ignore" },
-    );
-    try {
-      execSync(`update-desktop-database ${desktopDir}`, { stdio: "ignore" });
-    } catch {}
-    console.log("Protocol handler registered via wrapper:", wrapperPath);
-  } catch (e) {
-    console.error("Failed to register protocol handler:", e.message);
-  }
 }
 
 // ── IPC: Settings ─────────────────────────────────────────────
@@ -597,9 +546,14 @@ ipcMain.handle("get-personalized", async (_, { libraryId }) => {
 ipcMain.handle("detect-kindles", async () => {
   // -- Windows handling --
   if (process.platform === "win32") {
-    const result = await findKindleMountsWindows();
-    console.log("Windows kindle detection result: ", result);
-    return result;
+    try {
+      const result = await findKindleMountsWindows();
+      console.log("Windows kindle detection result: ", result);
+      return result;
+    } catch (e) {
+      console.error("Windows kindle detection failed:", e.message);
+      return [{ name: "Kindle", error: "scan-failed", detail: e.message }];
+    }
   }
 
   // -- Linux handling --
@@ -609,7 +563,7 @@ ipcMain.handle("detect-kindles", async () => {
   if (found.length > 0) return found;
 
   // 2. KDE kmtpd D-Bus (no udev rule required)
-  const kmtpd = findKmtpdDevices();
+  const kmtpd = await findKmtpdDevices();
   if (kmtpd.length > 0) return kmtpd;
 
   // 3. jmtpfs FUSE (non-KDE fallback)
@@ -961,7 +915,7 @@ async function resolveAsinBackground(filenames, device, sender) {
 }
 
 ipcMain.handle("list-kindle-books", async (event, { device }) => {
-  const { execSync, spawn } = require("child_process");
+  const { spawn } = require("child_process");
   const BOOK_EXTS = [".epub", ".mobi", ".azw3", ".azw", ".pdf"];
 
   // Annotate a filename with its ASIN (read from the file if path is accessible).
@@ -979,7 +933,7 @@ ipcMain.handle("list-kindle-books", async (event, { device }) => {
   const annotateViaKio = (filename, kioDocumentsUri) => {
     if (!/\.(azw3|mobi|azw)$/i.test(filename))
       return Promise.resolve({ filename, asin: null });
-    const kioUri = `${kioDocumentsUri}/${filename}`;
+    const kioUri = kioJoin(kioDocumentsUri, filename);
     return new Promise((resolve) => {
       const chunks = [];
       let total = 0;
@@ -1066,10 +1020,9 @@ ipcMain.handle("list-kindle-books", async (event, { device }) => {
     }
 
     if (device.via === "kmtpd") {
-      const lsOut = execSync(
-        `kioclient5 --noninteractive ls "${device.kioDocumentsUri}"`,
-        { encoding: "utf8", timeout: 8000 },
-      );
+      const lsOut = await runKioclient(["ls", device.kioDocumentsUri], {
+        timeout: 8000,
+      });
       const filenames = lsOut
         .split("\n")
         .map((l) => l.trim())
@@ -1095,10 +1048,9 @@ ipcMain.handle("list-kindle-books", async (event, { device }) => {
 });
 
 ipcMain.handle("delete-kindle-book", async (_, { device, filename }) => {
-  const { execSync } = require("child_process");
-
   // Reject path traversal attempts
   if (
+    !filename ||
     filename.includes("/") ||
     filename.includes("\\") ||
     filename.includes("..")
@@ -1147,9 +1099,7 @@ ipcMain.handle("delete-kindle-book", async (_, { device, filename }) => {
     }
 
     if (device.via === "kmtpd") {
-      const kioUri = `${device.kioDocumentsUri}/${filename}`;
-      execSync(`kioclient5 --noninteractive remove "${kioUri}"`, {
-        encoding: "utf8",
+      await runKioclient(["remove", kioJoin(device.kioDocumentsUri, filename)], {
         timeout: 10000,
       });
     } else {
@@ -1210,7 +1160,7 @@ if (!gotLock) {
   app.quit();
 } else {
   app.whenReady().then(() => {
-    registerLinuxProtocol();
+    removeHiddenMenuEntry(os.homedir());
     loadSettings();
     auth.schedule();
     createWindow();
