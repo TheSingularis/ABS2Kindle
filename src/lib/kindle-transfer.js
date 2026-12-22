@@ -259,6 +259,10 @@ async function copyToKindle(srcPath, destPath, device) {
         "copyToKindle: fs.copyFileSync failed, trying gio:",
         e1.message,
       );
+      // A full Kindle isn't busy, and gio would fail the same way.
+      if (e1.code === "ENOSPC") {
+        throw new Error("There isn't enough free space on the Kindle");
+      }
     }
 
     // ── Attempt 2: gio copy ──────────────────────────────────────
@@ -280,8 +284,9 @@ async function copyToKindle(srcPath, destPath, device) {
         );
       });
       return;
-    } catch (e2) {}
-    console.warn("copyToKindle: gio copy failed:", e2.message);
+    } catch (e2) {
+      console.warn("copyToKindle: gio copy failed:", e2.message);
+    }
   }
 
   // ── Both methods failed ──────────────────────────────────────

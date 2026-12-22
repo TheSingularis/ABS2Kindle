@@ -993,7 +993,7 @@ function finalizeTransferOverlay(succeeded, failed) {
   const dolphinBlocking = failed.some((r) => r.error === "dolphin-blocking");
   const calibreMissing = failed.some((r) => r.error === "calibre-missing");
   if (dolphinBlocking) {
-    titleEl.textContent = "Device busy — close Dolphin and retry";
+    titleEl.textContent = "Device busy — close other apps using the Kindle and retry";
   } else if (calibreMissing) {
     titleEl.textContent =
       "Calibre is required — see download link in book rows";
@@ -1053,7 +1053,7 @@ document.getElementById("btn-send").addEventListener("click", async () => {
     finalizeTransferOverlay(succeeded, failed);
 
     if (dolphinBlocking) {
-      label.innerHTML = `${iconHtml("alert")} Dolphin may be holding the device. Close any Dolphin windows showing your Kindle and try again.`;
+      label.innerHTML = `${iconHtml("alert")} Another app may be using the Kindle. Close any file manager windows showing it and try again.`;
     } else if (failed.length === 0) {
       label.innerHTML = `${iconHtml("check")} ${succeeded.length} book${succeeded.length > 1 ? "s" : ""} sent to ${selectedKindle.name}`;
     } else if (succeeded.length === 0) {

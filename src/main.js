@@ -647,9 +647,11 @@ ipcMain.handle(
     // operation at a time; even for GVFS devices this is the safest approach
     // and copy is by far the fastest step so the serial bottleneck is minimal.
     let copyQueue = Promise.resolve();
+    // Each caller sees its own copy fail; the queue itself always carries on.
     const serialCopy = (fn) => {
-      copyQueue = copyQueue.then(fn);
-      return copyQueue;
+      const copy = copyQueue.then(fn);
+      copyQueue = copy.catch(() => {});
+      return copy;
     };
 
     // Shared abort flag — set on dolphin-blocking so pending copies are skipped.
@@ -800,13 +802,20 @@ ipcMain.handle(
         await serialCopy(async () => {
           if (abortCopies) {
             // A previous copy was dolphin-blocked; skip remaining copies.
-            throw new Error("Transfer aborted due to device busy");
+            throw new Error("Not sent, because the device was busy");
           }
           progress("copying", { title });
           const destPath = kindleDocumentsPath
             ? path.join(kindleDocumentsPath, `${safeTitle}.${outExt}`)
             : `${safeTitle}.${outExt}`;
-          await copyToKindle(azw3Path, destPath, device);
+          try {
+            await copyToKindle(azw3Path, destPath, device);
+          } catch (e) {
+            // Set here, not in the outer catch, so it's in place before the
+            // next queued copy starts.
+            if (e.message === DOLPHIN_BLOCKING_ERROR) abortCopies = true;
+            throw e;
+          }
           // Cache ASIN for Windows MTP (no direct file read possible later)
           if (device && device.isMtpWindows && asinWritten) {
             asinCache[path.basename(destPath)] = asinWritten;
@@ -837,7 +846,6 @@ ipcMain.handle(
 
         const isDolphinBlocking = e.message === DOLPHIN_BLOCKING_ERROR;
         const isCalibreMissing = e.message === CALIBRE_NOT_FOUND_ERROR;
-        if (isDolphinBlocking) abortCopies = true;
 
         const progressStatus = isDolphinBlocking
           ? "dolphin-blocking"
@@ -845,7 +853,7 @@ ipcMain.handle(
             ? "calibre-missing"
             : "error";
         const progressError = isDolphinBlocking
-          ? "Dolphin may be holding the device. Close any Dolphin windows showing your Kindle and try again."
+          ? "Another app may be using the Kindle. Close any file manager windows showing it and try again."
           : isCalibreMissing
             ? "Calibre is required for conversion. Download it at https://calibre-ebook.com/download"
             : e.message;

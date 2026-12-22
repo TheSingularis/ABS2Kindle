@@ -209,8 +209,8 @@ For the details of the ASIN step, see [`.vscode/notes/azw3-asin-injection.md`](.
 - Try another USB cable or port. Some cables only charge.
 - On Linux, see [How ABS2Kindle finds your Kindle](#how-abs2kindle-finds-your-kindle) below for what your desktop needs.
 
-**"Device busy" or "Dolphin may be holding the device"** (Linux)
-Another app is using the Kindle, usually a file manager window showing it. Close that window and send again. On KDE this shouldn't happen, because ABS2Kindle shares KDE's own connection to the Kindle.
+**"Device busy" or "Another app may be using the Kindle"** (Linux)
+Usually a file manager window (Files, Dolphin) is showing the Kindle. Close that window and send again. On KDE this shouldn't happen, because ABS2Kindle shares KDE's own connection to the Kindle.
 
 **"Calibre not found"**
 Install Calibre (see [Requirements](#installing-calibre)) and restart ABS2Kindle.
