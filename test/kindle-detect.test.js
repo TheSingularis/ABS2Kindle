@@ -30,6 +30,7 @@ const {
   parseWindowsScan,
   WINDOWS_SCAN_SCRIPT,
 } = require("../src/lib/kindle-detect");
+const { copyToKindle } = require("../src/lib/kindle-transfer");
 const { removeHiddenMenuEntry } = require("../src/lib/linux-menu-cleanup");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -224,6 +225,23 @@ test("KDE: books are listed and read by their exact names", { skip: linuxOnly },
   );
 });
 
+test("KDE: a book is copied to its exact name", { skip: linuxOnly }, async (t) => {
+  const calls = fakeKde(t, []);
+  const docs = "mtp:/Kindle/Internal Storage/documents";
+  const device = { via: "kmtpd", kioDocumentsUri: docs };
+  for (const [filename, sent] of [
+    ["The $100 Startup.azw3", "The $100 Startup.azw3"],
+    ["Émile, or: [On] Education & more.azw3", "Émile, or: [On] Education & more.azw3"],
+    ["Dune #1.azw3", "Dune %231.azw3"],
+    ["50%41.azw3", "50%2541.azw3"],
+  ]) {
+    await copyToKindle("/tmp/x.azw3", path.join(docs, filename), device);
+    assert.deepEqual(calls("kioclient5").at(-1), [
+      "--noninteractive", "--overwrite", "copy", "file:///tmp/x.azw3", `${docs}/${sent}`,
+    ]);
+  }
+});
+
 // ── jmtpfs ───────────────────────────────────────────────────
 
 test("jmtpfs: phones are never mounted", { skip: linuxOnly }, (t) => {
@@ -325,6 +343,7 @@ test("Windows: the scan finds the right devices", { skip: PWSH ? false : "PowerS
     ],
   );
   assert.match(stdout, /"kind":"error"/);
+  assert.doesNotMatch(stdout, /Broken/); // errors are logged, so no names
 });
 
 // ── Linux menu entry ─────────────────────────────────────────
