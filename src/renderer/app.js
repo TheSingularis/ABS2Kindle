@@ -552,7 +552,10 @@ const HOME_SHELF_HIDDEN = new Set(["recent-series", "newest-authors"]);
 
 let homeLoaded = false;
 
-async function loadHome() {
+// Returns { error } when the shelves couldn't be loaded. With `refresh`, the
+// shelves on screen stay until the new ones arrive, or for good on an error.
+async function loadHome({ refresh = false } = {}) {
+  const keepShelves = refresh && homeLoaded;
   const container = document.getElementById("home-shelves");
 
   // Only fetch the library list if we don't have a library yet.
@@ -560,25 +563,31 @@ async function loadHome() {
     const { error } = await loadLibraryList();
     if (error) {
       container.innerHTML = `<div class="empty-state">${error}</div>`;
-      return;
+      return { error };
     }
   }
 
-  container.innerHTML = '<div class="empty-state">Loading…</div>';
-  homeLoaded = false;
+  if (!keepShelves) {
+    container.innerHTML = '<div class="empty-state">Loading…</div>';
+    homeLoaded = false;
+  }
 
   const libraryId = currentLibraryId;
   const result = await window.api.getPersonalized({ libraryId });
   // Another library was picked while this one was loading.
-  if (libraryId !== currentLibraryId) return;
+  if (libraryId !== currentLibraryId) return {};
 
   if (!result.ok) {
-    container.innerHTML = `<div class="empty-state">Error: ${result.error}</div>`;
-    return;
+    const error = `Error: ${result.error}`;
+    if (!keepShelves) {
+      container.innerHTML = `<div class="empty-state">${error}</div>`;
+    }
+    return { error };
   }
 
   renderHomeShelves(result.shelves, container);
   homeLoaded = true;
+  return {};
 }
 
 function renderHomeShelves(shelves, container) {
@@ -661,7 +670,7 @@ function buildHomeBookCard(item) {
   if (hasCover) {
     const img = document.createElement("img");
     img.loading = "lazy";
-    img.src = `${settingsForRenderer.serverUrl}/api/items/${item.id}/cover?token=${settingsForRenderer.authToken}`;
+    img.src = `${settingsForRenderer.serverUrl}/api/items/${item.id}/cover?token=${settingsForRenderer.authToken}&ts=${item.updatedAt ?? ""}`;
     img.alt = "";
     img.addEventListener("error", () => {
       img.remove();
@@ -809,9 +818,17 @@ document.getElementById("library-picker").addEventListener("change", (e) => {
   if (currentView === "home") loadHome();
 });
 
+// Returns { error } when the library couldn't be loaded. A library already on
+// screen stays there.
 async function loadLibrary() {
   const grid = document.getElementById("book-grid");
-  const isFirstLoad = allBooks.length === 0;
+  const isFirstLoad = !libraryLoaded;
+  const fail = (error) => {
+    if (!libraryLoaded) {
+      grid.innerHTML = `<div class="empty-state">${error}</div>`;
+    }
+    return { error };
+  };
 
   // On first load show a placeholder; on subsequent refreshes keep the
   // existing cards visible so the search filter isn't blown away.
@@ -820,10 +837,7 @@ async function loadLibrary() {
   }
 
   const { error } = await loadLibraryList();
-  if (error) {
-    grid.innerHTML = `<div class="empty-state">${error}</div>`;
-    return;
-  }
+  if (error) return fail(error);
 
   if (isFirstLoad) {
     grid.innerHTML = '<div class="empty-state">Loading books…</div>';
@@ -832,18 +846,62 @@ async function loadLibrary() {
   const libraryId = currentLibraryId;
   const result = await window.api.getBooks({ libraryId });
   // Another library was picked while this one was loading.
-  if (libraryId !== currentLibraryId) return;
+  if (libraryId !== currentLibraryId) return {};
 
-  if (result?.error) {
-    grid.innerHTML = `<div class="empty-state">Error: ${result.error}</div>`;
-    return;
-  }
+  if (result?.error) return fail(`Error: ${result.error}`);
 
   allBooks = result.results ?? [];
   libraryLoaded = true;
-  for (const book of allBooks) knownBooks.set(book.id, book);
+  forgetMissingBooks(libraryId);
+  for (const book of allBooks) {
+    knownBooks.set(book.id, book);
+    if (selectedBooks.has(book.id)) selectedBooks.set(book.id, book);
+  }
   applyFilters();
+  return {};
 }
+
+// Drops books that are no longer in this library on the server, so a deleted
+// book can't stay selected. Books from other libraries are left alone.
+function forgetMissingBooks(libraryId) {
+  const current = new Set(allBooks.map((b) => b.id));
+  for (const books of [knownBooks, selectedBooks]) {
+    for (const [id, book] of books) {
+      if (book.libraryId === libraryId && !current.has(id)) books.delete(id);
+    }
+  }
+  updateBottomBar();
+}
+
+// Reloads the library list, the picked library and Home from Audiobookshelf.
+// Search, sort, filter, selection and the picked library stay as they are.
+async function refreshLibrary() {
+  const btn = document.getElementById("refresh-library");
+  const label = document.getElementById("refresh-library-label");
+  const errorEl = document.getElementById("refresh-library-error");
+  btn.disabled = true;
+  label.textContent = "Refreshing…";
+  errorEl.classList.add("hidden");
+  try {
+    let { error } = await loadLibrary();
+    // Home fetches its shelves each time it is opened, so it only needs
+    // refreshing while it is on screen.
+    if (!error && currentView === "home") {
+      ({ error } = await loadHome({ refresh: true }));
+    }
+    if (error) {
+      errorEl.textContent = `Couldn't refresh. ${error}`;
+      errorEl.classList.remove("hidden");
+    }
+  } finally {
+    btn.disabled = false;
+    label.textContent = "Refresh Library";
+  }
+}
+
+document
+  .getElementById("refresh-library")
+  .addEventListener("click", refreshLibrary);
 
 function renderGrid(books) {
   const grid = document.getElementById("book-grid");
@@ -898,7 +956,7 @@ function renderGrid(books) {
       const img = document.createElement("img");
       img.className = "book-cover";
       img.loading = "lazy";
-      img.src = `${settingsForRenderer.serverUrl}/api/items/${book.id}/cover?token=${settingsForRenderer.authToken}`;
+      img.src = `${settingsForRenderer.serverUrl}/api/items/${book.id}/cover?token=${settingsForRenderer.authToken}&ts=${book.updatedAt ?? ""}`;
       img.alt = "";
       img.addEventListener("error", () => {
         img.remove();
