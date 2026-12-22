@@ -13,6 +13,15 @@ contextBridge.exposeInMainWorld("api", {
   testConnection: (opts) => ipcRenderer.invoke("test-connection", opts),
   checkOidcAvailable: (opts) =>
     ipcRenderer.invoke("check-oidc-available", opts),
+  // Server certificates: look at one, trust the one that was shown, and hear
+  // about requests refused because of one.
+  checkCertificate: (opts) => ipcRenderer.invoke("check-certificate", opts),
+  trustCertificate: (opts) => ipcRenderer.invoke("trust-certificate", opts),
+  onCertificateUntrusted: (callback) => {
+    const handler = (_, data) => callback(data);
+    ipcRenderer.on("certificate-untrusted", handler);
+    return () => ipcRenderer.removeListener("certificate-untrusted", handler);
+  },
   checkCalibre: () => ipcRenderer.invoke("check-calibre"),
   checkKcc: (opts) => ipcRenderer.invoke("check-kcc", opts),
   onCalibreStatus: (callback) => {

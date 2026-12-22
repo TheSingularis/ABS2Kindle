@@ -1,6 +1,9 @@
-const http = require("http");
-const https = require("https");
 const fs = require("fs");
+const { pipeline } = require("stream/promises");
+
+const { openRequest, request } = require("./server-http");
+
+const MAX_REDIRECTS = 5;
 
 /** Error for a 401 answer; `status` lets callers renew an SSO session. */
 function unauthorized() {
@@ -17,90 +20,57 @@ function unauthorized() {
  * @param {string} apiKey
  * @param {string} endpoint   e.g. "items/abc123"  (no leading /api/)
  */
-function absRequest(serverUrl, apiKey, endpoint) {
-  return new Promise((resolve, reject) => {
-    const url = new URL(`${serverUrl}/api/${endpoint}`);
-    const lib = url.protocol === "https:" ? https : http;
-    const req = lib.request(
-      {
-        hostname: url.hostname,
-        port: url.port || (url.protocol === "https:" ? 443 : 80),
-        path: url.pathname + url.search,
-        method: "GET",
-        headers: { Authorization: `Bearer ${apiKey}` },
-        rejectUnauthorized: false,
-      },
-      (res) => {
-        let data = "";
-        res.on("data", (c) => (data += c));
-        res.on("end", () => {
-          if (res.statusCode === 401) {
-            reject(unauthorized());
-            return;
-          }
-          try {
-            resolve(JSON.parse(data));
-          } catch (e) {
-            reject(new Error("Could not parse response: " + e.message));
-          }
-        });
-      },
-    );
-    req.on("error", reject);
-    req.end();
+async function absRequest(serverUrl, apiKey, endpoint) {
+  const { status, body } = await request(`${serverUrl}/api/${endpoint}`, {
+    headers: { Authorization: `Bearer ${apiKey}` },
   });
+  if (status === 401) throw unauthorized();
+  try {
+    return JSON.parse(body);
+  } catch (e) {
+    throw new Error("Could not parse response: " + e.message);
+  }
 }
 
 /**
  * Download a URL (with Bearer auth) to a local file path.
- * Follows a single level of 301/302 redirects.
+ * Follows 301/302 redirects. A failed download leaves no file behind.
+ * @param {object} [options]
+ * @param {AbortSignal} [options.signal]  stops the download; it then rejects
+ *   with an AbortError once the partial file is gone
+ * @param {number} [options.connectTimeoutMs]
+ * @param {number} [options.idleTimeoutMs]
  */
-function downloadFile(url, apiKey, destPath) {
-  return new Promise((resolve, reject) => {
-    const parsed = new URL(url);
-    const lib = parsed.protocol === "https:" ? https : http;
-
-    const req = lib.request(
-      {
-        hostname: parsed.hostname,
-        port: parsed.port || (parsed.protocol === "https:" ? 443 : 80),
-        path: parsed.pathname + parsed.search,
-        method: "GET",
-        headers: { Authorization: `Bearer ${apiKey}` },
-        rejectUnauthorized: false,
-      },
-      (res) => {
-        if (res.statusCode === 301 || res.statusCode === 302) {
-          downloadFile(res.headers.location, apiKey, destPath)
-            .then(resolve)
-            .catch(reject);
-          return;
-        }
-
-        if (res.statusCode === 401) {
-          res.resume();
-          reject(unauthorized());
-          return;
-        }
-        if (res.statusCode !== 200) {
-          reject(new Error(`Server returned ${res.statusCode}`));
-          return;
-        }
-
-        const file = fs.createWriteStream(destPath);
-        res.pipe(file);
-        file.on("finish", () => file.close(() => resolve(destPath)));
-        file.on("error", (e) => {
-          fs.unlink(destPath, () => {});
-          reject(e);
-        });
-        res.on("error", reject);
-      },
-    );
-
-    req.on("error", reject);
-    req.end();
+async function downloadFile(url, apiKey, destPath, options = {}, redirects = 0) {
+  const res = await openRequest(url, {
+    ...options,
+    headers: { Authorization: `Bearer ${apiKey}` },
   });
+
+  if (res.statusCode === 301 || res.statusCode === 302) {
+    res.resume();
+    if (redirects >= MAX_REDIRECTS) {
+      throw new Error("The server redirected the download too many times.");
+    }
+    const next = new URL(res.headers.location, url).toString();
+    return downloadFile(next, apiKey, destPath, options, redirects + 1);
+  }
+  if (res.statusCode !== 200) {
+    res.resume();
+    if (res.statusCode === 401) throw unauthorized();
+    throw new Error(`Server returned ${res.statusCode}`);
+  }
+
+  const file = fs.createWriteStream(destPath);
+  const closed = new Promise((r) => file.once("close", r));
+  try {
+    await pipeline(res, file, { signal: options.signal });
+  } catch (e) {
+    await closed; // Windows can't delete a file that is still open
+    fs.rmSync(destPath, { force: true });
+    throw e;
+  }
+  return destPath;
 }
 
 module.exports = { absRequest, downloadFile };

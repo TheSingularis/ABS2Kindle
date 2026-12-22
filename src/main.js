@@ -13,12 +13,15 @@ const {
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
-const http = require("http");
-const https = require("https");
 const crypto = require("crypto");
 const execFile = require("child_process").execFile;
 
-const { settingsStore, loadSettings, saveSettings } = require("./lib/settings");
+const {
+  settingsStore,
+  loadSettings,
+  saveSettings,
+  isSignInLocked,
+} = require("./lib/settings");
 const log = require("./lib/log");
 const {
   buildDiagnostics,
@@ -52,6 +55,13 @@ function saveAsinCache() {
 }
 const { absRequest, downloadFile } = require("./lib/abs-client");
 const {
+  configureTrust,
+  useSystemCertificates,
+  requestJson,
+  checkCertificate,
+  isCertificateAccepted,
+} = require("./lib/server-http");
+const {
   createAuth,
   currentToken,
   tokensFromLoginResponse,
@@ -79,8 +89,30 @@ const auth = createAuth({
 // and authToken is the token to put in cover image URLs.
 function settingsForWindow() {
   const { refreshToken, ...rest } = settingsStore;
-  return { ...rest, authToken: currentToken(settingsStore) };
+  return {
+    ...rest,
+    authToken: currentToken(settingsStore),
+    signInLocked: isSignInLocked(),
+  };
 }
+
+// ── Server certificates ───────────────────────────────────────
+configureTrust({
+  getTrustedCertificates: () => settingsStore.trustedCertificates,
+  onUntrustedCertificate: (origin) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("certificate-untrusted", { origin });
+    }
+  },
+});
+
+// Covers and the SSO window load through Chromium, which does its own check.
+// Accept there what the user trusted, and nothing else.
+app.on("certificate-error", (event, _wc, url, _error, certificate, callback) => {
+  const accepted = isCertificateAccepted(url, certificate.fingerprint);
+  if (accepted) event.preventDefault();
+  callback(accepted);
+});
 const {
   findKindleMounts,
   findKindleMountsWindows,
@@ -224,115 +256,76 @@ ipcMain.handle("save-settings", (_, data) => {
 
 // Hits the public /ping endpoint — no auth required.
 // Returns { ok: true } when the server responds with { "success": true }.
+// A failed call's `code` is "certificate-untrusted" when the certificate is
+// the problem.
 ipcMain.handle("ping-server", async (_, { serverUrl }) => {
-  return new Promise((resolve) => {
-    try {
-      const url = new URL(`${serverUrl}/ping`);
-      const lib = url.protocol === "https:" ? https : http;
-      const req = lib.request(
-        {
-          hostname: url.hostname,
-          port: url.port,
-          path: url.pathname,
-          method: "GET",
-          rejectUnauthorized: false,
-        },
-        (res) => {
-          let data = "";
-          res.on("data", (c) => (data += c));
-          res.on("end", () => {
-            try {
-              const json = JSON.parse(data);
-              if (json?.success === true) resolve({ ok: true });
-              else resolve({ ok: false, error: "Not an ABS server" });
-            } catch {
-              resolve({ ok: false, error: "Could not parse response" });
-            }
-          });
-        },
-      );
-      req.on("error", (e) => resolve({ ok: false, error: e.message }));
-      req.end();
-    } catch (e) {
-      resolve({ ok: false, error: e.message });
-    }
-  });
+  try {
+    const { body } = await requestJson(`${serverUrl}/ping`);
+    if (typeof body === "string")
+      return { ok: false, error: "Could not parse response" };
+    if (body?.success === true) return { ok: true };
+    return { ok: false, error: "Not an ABS server" };
+  } catch (e) {
+    return { ok: false, error: e.message, code: e.code };
+  }
 });
 
 // Hits the public /status endpoint — no auth required.
 // Returns { available: true } when the server's authActiveAuthMethods includes "openid".
 ipcMain.handle("check-oidc-available", async (_, { serverUrl }) => {
-  return new Promise((resolve) => {
-    try {
-      const url = new URL(`${serverUrl}/status`);
-      const lib = url.protocol === "https:" ? https : http;
-      const req = lib.request(
-        {
-          hostname: url.hostname,
-          port: url.port,
-          path: url.pathname,
-          method: "GET",
-          rejectUnauthorized: false,
-        },
-        (res) => {
-          let data = "";
-          res.on("data", (c) => (data += c));
-          res.on("end", () => {
-            try {
-              const json = JSON.parse(data);
-              const methods = json?.authMethods;
-              resolve({
-                available: Array.isArray(methods) && methods.includes("openid"),
-              });
-            } catch {
-              resolve({ available: false });
-            }
-          });
-        },
-      );
-      req.on("error", () => resolve({ available: false }));
-      req.end();
-    } catch {
-      resolve({ available: false });
-    }
-  });
+  try {
+    const { body } = await requestJson(`${serverUrl}/status`);
+    const methods = body?.authMethods;
+    return {
+      available: Array.isArray(methods) && methods.includes("openid"),
+    };
+  } catch {
+    return { available: false };
+  }
 });
 
 ipcMain.handle("test-connection", async (_, { serverUrl, apiKey }) => {
-  return new Promise((resolve) => {
-    try {
-      const url = new URL(`${serverUrl}/api/libraries`);
-      const lib = url.protocol === "https:" ? https : http;
-      const req = lib.request(
-        {
-          hostname: url.hostname,
-          port: url.port,
-          path: url.pathname,
-          method: "GET",
-          headers: { Authorization: `Bearer ${apiKey}` },
-          rejectUnauthorized: false,
-        },
-        (res) => {
-          let data = "";
-          res.on("data", (c) => (data += c));
-          res.on("end", () => {
-            try {
-              const json = JSON.parse(data);
-              if (json?.libraries)
-                resolve({ ok: true, count: json.libraries.length });
-              else resolve({ ok: false, error: "Unexpected response" });
-            } catch {
-              resolve({ ok: false, error: "Could not parse response" });
-            }
-          });
-        },
-      );
-      req.on("error", (e) => resolve({ ok: false, error: e.message }));
-      req.end();
-    } catch (e) {
-      resolve({ ok: false, error: e.message });
+  try {
+    const { body } = await requestJson(`${serverUrl}/api/libraries`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (typeof body === "string")
+      return { ok: false, error: "Could not parse response" };
+    if (body?.libraries) return { ok: true, count: body.libraries.length };
+    return { ok: false, error: "Unexpected response" };
+  } catch (e) {
+    return { ok: false, error: e.message, code: e.code };
+  }
+});
+
+// Fingerprints shown to the user, by host. Only these can be trusted.
+const shownCertificates = new Map();
+
+// Looks at the server's certificate. Returns { ok: true, trusted: true }, or
+// trusted: false with the details for the "Trust this server" dialog.
+ipcMain.handle("check-certificate", async (_, { serverUrl }) => {
+  try {
+    const result = await checkCertificate(serverUrl);
+    if (!result.trusted) {
+      const { key, fingerprint } = result.certificate;
+      shownCertificates.set(key, fingerprint);
     }
+    return { ok: true, ...result };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
+ipcMain.handle("trust-certificate", (_, { key, fingerprint }) => {
+  if (!fingerprint || shownCertificates.get(key) !== fingerprint)
+    return { ok: false };
+  saveSettings({
+    trustedCertificates: {
+      ...settingsStore.trustedCertificates,
+      [key]: fingerprint,
+    },
   });
+  return { ok: true };
 });
 
 // ── IPC: OIDC Login ───────────────────────────────────────────
@@ -453,35 +446,8 @@ ipcMain.handle("start-oidc-login", async (event, { serverUrl }) => {
         tokenUrl.searchParams.set("code", code);
         tokenUrl.searchParams.set("code_verifier", verifier);
 
-        const tokenResult = await new Promise((res, rej) => {
-          const parsed2 = tokenUrl;
-          const lib2 = parsed2.protocol === "https:" ? https : http;
-          const req = lib2.request(
-            {
-              hostname: parsed2.hostname,
-              port: parsed2.port || (parsed2.protocol === "https:" ? 443 : 80),
-              path: parsed2.pathname + parsed2.search,
-              method: "GET",
-              headers: {
-                Cookie: cookieHeader,
-                Accept: "application/json",
-              },
-              rejectUnauthorized: false,
-            },
-            (r) => {
-              let data = "";
-              r.on("data", (c) => (data += c));
-              r.on("end", () => {
-                try {
-                  res({ status: r.statusCode, body: JSON.parse(data) });
-                } catch {
-                  res({ status: r.statusCode, body: data });
-                }
-              });
-            },
-          );
-          req.on("error", rej);
-          req.end();
+        const tokenResult = await requestJson(tokenUrl, {
+          headers: { Cookie: cookieHeader, Accept: "application/json" },
         });
 
         // Since ABS 2.26 the response holds a short-lived accessToken and,
@@ -1268,6 +1234,8 @@ if (!gotLock) {
     loadSettings();
     log.startLog(app.getPath("userData"));
     console.log(`ABS2Kindle ${app.getVersion()} started on ${process.platform}`);
+    if (isSignInLocked()) console.warn("The saved sign-in couldn't be unlocked");
+    useSystemCertificates();
     removeHiddenMenuEntry(os.homedir());
     auth.schedule();
     createWindow();

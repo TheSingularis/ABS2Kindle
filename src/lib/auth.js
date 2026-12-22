@@ -1,5 +1,4 @@
-const http = require("http");
-const https = require("https");
+const { requestJson } = require("./server-http");
 
 /**
  * Token handling for the two ways of signing in.
@@ -53,36 +52,13 @@ function tokenExpiry(token) {
 
 /** POST /auth/refresh with the refresh token in x-refresh-token. */
 function postRefresh(serverUrl, refreshToken) {
-  return new Promise((resolve, reject) => {
-    const url = new URL(`${serverUrl}/auth/refresh`);
-    const lib = url.protocol === "https:" ? https : http;
-    const req = lib.request(
-      {
-        hostname: url.hostname,
-        port: url.port || (url.protocol === "https:" ? 443 : 80),
-        path: url.pathname + url.search,
-        method: "POST",
-        headers: {
-          "x-refresh-token": refreshToken,
-          Accept: "application/json",
-          "Content-Length": 0,
-        },
-        rejectUnauthorized: false,
-      },
-      (res) => {
-        let data = "";
-        res.on("data", (c) => (data += c));
-        res.on("end", () => {
-          let body = data;
-          try {
-            body = JSON.parse(data);
-          } catch {}
-          resolve({ status: res.statusCode, body });
-        });
-      },
-    );
-    req.on("error", reject);
-    req.end();
+  return requestJson(`${serverUrl}/auth/refresh`, {
+    method: "POST",
+    headers: {
+      "x-refresh-token": refreshToken,
+      Accept: "application/json",
+      "Content-Length": 0,
+    },
   });
 }
 
