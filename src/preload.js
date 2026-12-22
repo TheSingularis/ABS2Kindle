@@ -55,6 +55,10 @@ contextBridge.exposeInMainWorld("api", {
     return () => ipcRenderer.removeListener("update-state", handler);
   },
 
+  // Diagnostics
+  copyDiagnostics: () => ipcRenderer.invoke("copy-diagnostics"),
+  openLogFolder: () => ipcRenderer.invoke("open-log-folder"),
+
   // Libraries
   getLibraries: () => ipcRenderer.invoke("get-libraries"),
   getBooks: (opts) => ipcRenderer.invoke("get-books", opts),

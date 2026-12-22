@@ -52,8 +52,9 @@ function decryptSecrets(encoded) {
   try {
     const text = safeStorage.decryptString(Buffer.from(encoded, "base64"));
     return JSON.parse(text);
-  } catch (e) {
-    console.warn("Could not decrypt the saved sign-in:", e.message);
+  } catch {
+    // Not the error itself: a parse error quotes the text it read.
+    console.warn("Could not decrypt the saved sign-in");
     return null;
   }
 }

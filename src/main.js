@@ -2,7 +2,14 @@
 // may finish its work here and exit. It does nothing in other builds.
 require("./lib/updater").runVelopackStartup();
 
-const { app, BrowserWindow, ipcMain, session, shell } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  clipboard,
+  ipcMain,
+  session,
+  shell,
+} = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -15,6 +22,15 @@ const {
   saveSettings,
   isSignInLocked,
 } = require("./lib/settings");
+const log = require("./lib/log");
+const {
+  buildDiagnostics,
+  describeKindles,
+  MAX_LOG_CHARS,
+} = require("./lib/diagnostics");
+
+// Must come before the first ipcMain.handle().
+log.logIpcFailures(ipcMain);
 
 // ── Windows MTP ASIN cache ────────────────────────────────────
 // Maps filename (e.g. "My Book.azw3") → ASIN string.
@@ -56,11 +72,13 @@ const auth = createAuth({
   settingsStore,
   saveSettings,
   onTokenChanged: (token) => {
+    console.log("auth: SSO access token renewed");
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("auth-token-changed", { authToken: token });
     }
   },
   onSignInRequired: () => {
+    console.warn("auth: SSO session is over, sign-in required");
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("auth-sign-in-required");
     }
@@ -195,6 +213,14 @@ function createWindow() {
     }
     return { action: "deny" };
   });
+  // Errors in the window. The source address is left out: for a cover image
+  // it holds the server address and the token.
+  win.webContents.on("console-message", ({ level, message }) => {
+    if (level === "error") console.error("window:", message);
+  });
+  win.webContents.on("render-process-gone", (_, details) =>
+    console.error("window: process gone:", details.reason, details.exitCode),
+  );
   win.loadFile(path.join(__dirname, "renderer/index.html"));
   mainWindow = win;
 }
@@ -560,13 +586,18 @@ ipcMain.handle("get-personalized", async (_, { libraryId }) => {
 });
 
 // ── IPC: Kindle detection ─────────────────────────────────────
+let lastKindleScan = "not scanned yet";
+
 ipcMain.handle("detect-kindles", async () => {
+  const result = await detectKindles();
+  lastKindleScan = describeKindles(result);
+  console.log("detect-kindles:", lastKindleScan);
+  return result;
+});
+
+async function detectKindles() {
   // -- Windows handling --
-  if (process.platform === "win32") {
-    const result = await findKindleMountsWindows();
-    console.log("Windows kindle detection result: ", result);
-    return result;
-  }
+  if (process.platform === "win32") return findKindleMountsWindows();
 
   // -- Linux handling --
 
@@ -586,7 +617,7 @@ ipcMain.handle("detect-kindles", async () => {
   } catch {
     return [];
   }
-});
+}
 
 // ── IPC: Transfer ─────────────────────────────────────────────
 // Books currently being sent; an update restart waits until this is 0.
@@ -632,7 +663,10 @@ ipcMain.handle(
       let azw3Path = null;
       let comicTmpDir = null; // KCC output folder, removed after transfer
 
-      const progress = (status, extra = {}) =>
+      const progress = (status, extra = {}) => {
+        const step = `send-to-kindle: ${index + 1}/${total} ${status}`;
+        if (extra.error) console.error(`${step}: ${extra.error}`);
+        else console.log(step);
         event.sender.send("transfer-progress", {
           current: index + 1,
           total,
@@ -640,6 +674,7 @@ ipcMain.handle(
           status,
           ...extra,
         });
+      };
 
       try {
         // ── Step 1: fetch metadata ────────────────────────────
@@ -655,6 +690,9 @@ ipcMain.handle(
           (Array.isArray(meta.authors)
             ? meta.authors.map((a) => a?.name).filter(Boolean).join(", ")
             : "");
+        // What someone reads is private; keep it out of the log.
+        log.hide(title, "title");
+        log.hide(author, "author");
         const safeTitle = title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 80);
 
         // ── Step 2: download ebook to tmp ─────────────────────
@@ -1158,6 +1196,30 @@ ipcMain.handle("restart-to-update", async () =>
   getUpdater().restartToUpdate(),
 );
 
+// ── IPC: Diagnostics ──────────────────────────────────────────
+// Copies text that is safe to paste into a public issue: see lib/redact.js.
+ipcMain.handle("copy-diagnostics", async () => {
+  const text = await buildDiagnostics({
+    version: app.getVersion(),
+    updateMode: getUpdater().getState().mode,
+    settings: settingsStore,
+    ebookConvert: resolveEbookConvert(),
+    kccFound: detectKcc(settingsStore.kccPath).found,
+    kindles: lastKindleScan,
+    log: log.readLogTail(MAX_LOG_CHARS),
+    redact: log.redact,
+  });
+  clipboard.writeText(text);
+  return { ok: true };
+});
+
+ipcMain.handle("open-log-folder", async () => {
+  const dir = log.getLogDir();
+  if (!dir) return { ok: false, error: "The log folder couldn't be created." };
+  const error = await shell.openPath(dir);
+  return error ? { ok: false, error } : { ok: true };
+});
+
 // ── Window controls ───────────────────────────────────────────
 ipcMain.on("window-minimize", () =>
   BrowserWindow.getFocusedWindow()?.minimize(),
@@ -1176,9 +1238,13 @@ if (!gotLock) {
   app.quit();
 } else {
   app.whenReady().then(() => {
+    // Settings first: the log needs them to know what to leave out.
+    loadSettings();
+    log.startLog(app.getPath("userData"));
+    console.log(`ABS2Kindle ${app.getVersion()} started on ${process.platform}`);
+    if (isSignInLocked()) console.warn("The saved sign-in couldn't be unlocked");
     registerLinuxProtocol();
     useSystemCertificates();
-    loadSettings();
     auth.schedule();
     createWindow();
     getUpdater().start();
