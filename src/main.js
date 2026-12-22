@@ -2,7 +2,7 @@
 // may finish its work here and exit. It does nothing in other builds.
 require("./lib/updater").runVelopackStartup();
 
-const { app, BrowserWindow, ipcMain, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -80,6 +80,7 @@ const {
   copyToKindle,
   resolveEbookConvert,
 } = require("./lib/kindle-transfer");
+const { createCloseGuard } = require("./lib/close-guard");
 const {
   classifySpecialFormat,
   pickComicEbookFile,
@@ -163,6 +164,29 @@ function createWindow() {
     }
     return { action: "deny" };
   });
+  win.on(
+    "close",
+    createCloseGuard({
+      isBusy: () => sendsInFlight > 0,
+      confirmClose: async () => {
+        const { response } = await dialog.showMessageBox(win, {
+          type: "warning",
+          title: "ABS2Kindle",
+          message: "Books are still being sent to your Kindle",
+          detail:
+            "If you close ABS2Kindle now, the remaining books won't be sent, and the current one may be left incomplete on the Kindle.",
+          buttons: ["Keep Sending", "Close Anyway"],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        });
+        return response === 1;
+      },
+      close: () => {
+        if (!win.isDestroyed()) win.close();
+      },
+    }),
+  );
   win.loadFile(path.join(__dirname, "renderer/index.html"));
   mainWindow = win;
 }
@@ -623,7 +647,8 @@ ipcMain.handle("detect-kindles", async () => {
 });
 
 // ── IPC: Transfer ─────────────────────────────────────────────
-// Books currently being sent; an update restart waits until this is 0.
+// Books currently being sent; an update restart waits until this is 0, and
+// closing the window asks first.
 let sendsInFlight = 0;
 const trackSend =
   (handler) =>
