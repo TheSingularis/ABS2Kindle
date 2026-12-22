@@ -16,6 +16,9 @@ const { createKindleActivity, flushToDrive } = require("../src/lib/kindle-activi
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const KINDLE = { name: "Kindle", documentsPath: "/k/documents" };
 
+const watchers = [];
+test.afterEach(() => watchers.splice(0).forEach((w) => w.stop()));
+
 /** A watcher with fast timers whose inputs the test controls. */
 function setup({ scanDelays = [5, 5, 5, 5, 5], slowScanMs = 1000 } = {}) {
   const t = { presence: "", found: [], busy: false, scans: [], reports: [] };
@@ -31,6 +34,7 @@ function setup({ scanDelays = [5, 5, 5, 5, 5], slowScanMs = 1000 } = {}) {
     slowScanMs,
     busyRetryMs: 5,
   });
+  watchers.push(t.watcher);
   return t;
 }
 
