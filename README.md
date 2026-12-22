@@ -125,7 +125,7 @@ Connect it by USB, unlock it, and wait until it shows that it's connected. Click
 
 Go to **All Books** or **Home**, click the books you want (they get an amber outline), and click **Send to Kindle** at the bottom right.
 
-![Sending five books: two done, three still converting](docs/images/transfer-progress.png)
+![Sending five books, with a Cancel button: one done, one copying, two converting and one waiting](docs/images/transfer-progress.png)
 
 Each book shows its progress: downloading, converting, copying, done. When everything's finished, click **Done**. The books are now in your Kindle's library and get an **On Kindle** badge in ABS2Kindle.
 
