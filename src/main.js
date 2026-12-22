@@ -562,13 +562,39 @@ ipcMain.handle("start-oidc-login", async (event, { serverUrl }) => {
 
 // ── IPC: Library ─────────────────────────────────────────────
 
+// Whether a library has any item with a main ebook (EPUB, comic, PDF…).
+// Servers too old for this filter ignore it, and a failed check counts as yes:
+// a library is only ruled out when the server says it has none.
+async function libraryHasEbooks(serverUrl, libraryId) {
+  const filter = `ebooks.${encodeURIComponent(Buffer.from("ebook").toString("base64"))}`;
+  try {
+    const result = await auth.withToken((token) =>
+      absRequest(
+        serverUrl,
+        token,
+        `libraries/${libraryId}/items?limit=1&page=0&minified=1&filter=${filter}`,
+      ),
+    );
+    return result?.total !== 0;
+  } catch {
+    return true;
+  }
+}
+
+// Each book library also gets `hasEbooks`.
 ipcMain.handle("get-libraries", async () => {
   const { serverUrl } = settingsStore;
   try {
     const result = await auth.withToken((token) =>
       absRequest(serverUrl, token, "libraries"),
     );
-    return result?.libraries ?? [];
+    return await Promise.all(
+      (result?.libraries ?? []).map(async (library) =>
+        library.mediaType === "book"
+          ? { ...library, hasEbooks: await libraryHasEbooks(serverUrl, library.id) }
+          : library,
+      ),
+    );
   } catch (e) {
     return { error: e.message };
   }
@@ -597,6 +623,20 @@ ipcMain.handle("get-books", async (_, { libraryId }) => {
     return { results: all };
   } catch (e) {
     return { error: e.message };
+  }
+});
+
+// The library list only shows an item's main ebook. This looks at the whole
+// item, so a comic kept as an extra file still counts.
+ipcMain.handle("has-sendable-file", async (_, { itemId }) => {
+  const { serverUrl } = settingsStore;
+  try {
+    const item = await auth.withToken((token) =>
+      absRequest(serverUrl, token, `items/${itemId}`),
+    );
+    return { ok: !!(item?.media?.ebookFile || pickComicEbookFile(item)) };
+  } catch (e) {
+    return { ok: false, error: e.message };
   }
 });
 
