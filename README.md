@@ -201,7 +201,7 @@ For each book, ABS2Kindle:
    - **Comics** become AZW3 with one page per screen, or MOBI if KCC is used
    - **PDFs** aren't converted
 3. **Adds the ASIN** from Audiobookshelf to the AZW3, so the Kindle can look up the cover. Calibre normally writes a random ID there. Skipped if the book has no ASIN, and for KCC files, which must not be modified.
-4. **Copies** the file to the Kindle's `documents` folder, named after the book's title.
+4. **Copies** the file to the Kindle's `documents` folder, named after the book's title. If a different book already has that name, the author is added, for example `Selected Poems - Robert Frost.azw3`. Sending a book again replaces its own file.
 
 Up to three books download and convert at the same time. Copies to the Kindle happen one at a time, because a Kindle only handles one USB transfer at once.
 
@@ -216,8 +216,8 @@ For the details of the ASIN step, see [`.vscode/notes/azw3-asin-injection.md`](.
 - If the sidebar says **Couldn't check for a Kindle**, the text below it gives the reason. This is a problem with the check itself, so there may still be a Kindle connected.
 - On Linux, see [How ABS2Kindle finds your Kindle](#how-abs2kindle-finds-your-kindle) below for what your desktop needs.
 
-**"Device busy" or "Dolphin may be holding the device"** (Linux)
-Another app is using the Kindle, usually a file manager window showing it. Close that window and send again. On KDE this shouldn't happen, because ABS2Kindle shares KDE's own connection to the Kindle.
+**"Device busy" or "Another app may be using the Kindle"** (Linux)
+Usually a file manager window (Files, Dolphin) is showing the Kindle. Close that window and send again. On KDE this shouldn't happen, because ABS2Kindle shares KDE's own connection to the Kindle.
 
 **"Calibre not found"**
 Install Calibre (see [Requirements](#installing-calibre)) and restart ABS2Kindle.
