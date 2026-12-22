@@ -17,7 +17,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const KINDLE = { name: "Kindle", documentsPath: "/k/documents" };
 
 /** A watcher with fast timers whose inputs the test controls. */
-function setup({ scanDelays = [5, 5, 5, 5, 5] } = {}) {
+function setup({ scanDelays = [5, 5, 5, 5, 5], slowScanMs = 1000 } = {}) {
   const t = { presence: "", found: [], busy: false, scans: [], reports: [] };
   t.watcher = createKindleWatcher({
     getPresence: async () => t.presence,
@@ -28,6 +28,7 @@ function setup({ scanDelays = [5, 5, 5, 5, 5] } = {}) {
     onDevices: (d) => t.reports.push(d),
     isBusy: () => t.busy,
     scanDelays,
+    slowScanMs,
     busyRetryMs: 5,
   });
   return t;
@@ -68,7 +69,7 @@ test("watcher: removal is reported without a scan", async () => {
   assert.strictEqual(t.scans.length, 0);
 });
 
-test("watcher: keeps trying for a locked Kindle, then gives up", async () => {
+test("watcher: keeps trying for a locked Kindle, then slows down", async () => {
   const t = setup();
   await t.watcher.check();
   t.presence = "usb:1-1:4";
@@ -81,6 +82,22 @@ test("watcher: keeps trying for a locked Kindle, then gives up", async () => {
     [false, false, false, true, true],
   );
   assert.deepStrictEqual(t.reports, []);
+});
+
+test("watcher: a Kindle that only answers much later is still found", async () => {
+  const t = setup({ scanDelays: [1, 1, 1, 1], slowScanMs: 10 });
+  await t.watcher.check();
+  t.presence = "usb:1-1:4";
+  await t.watcher.check();
+  await wait(80);
+  assert.ok(t.scans.length > 4);
+  assert.ok(t.scans.slice(4).every((s) => s.mount === false));
+  t.found = [KINDLE];
+  await wait(40);
+  assert.deepStrictEqual(t.reports, [[KINDLE]]);
+  const scans = t.scans.length;
+  await wait(40);
+  assert.strictEqual(t.scans.length, scans);
 });
 
 test("watcher: app started with a locked Kindle finds it once unlocked", async () => {

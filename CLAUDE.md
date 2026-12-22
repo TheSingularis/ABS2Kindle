@@ -67,7 +67,7 @@ Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS
 - `accessToken`, `refreshToken`: the SSO session (ABS 2.26+). `get-settings` never returns `refreshToken`; it adds `authToken`, the token to use in cover URLs
 - `comicConverter` (`auto` | `calibre` | `kcc`), `kccPath`, `kccProfile` (a key of `KCC_PROFILES`), `comicManga`, `comicColor`
 - `autoCheckUpdates` (missing means on)
-- `libraryId`: the book library picked in the sidebar (missing or gone from the server means the first one)
+- `libraryId`: the book library picked in the sidebar (missing or gone from the server means the first one with ebooks; `get-libraries` sets `hasEbooks` on each)
 
 `kindle-asin-cache.json` in the same folder maps a filename on a Windows MTP Kindle to its ASIN, because Windows MTP can't read files in place.
 
@@ -137,7 +137,7 @@ Releases ship two kinds of package:
 - A failed Windows scan returns `[{ name, error: "scan-failed", detail }]`, which the sidebar shows. No Kindle is `[]`.
 - Build every kio URL with `kioJoin()`. `kioclient5` parses its arguments as URLs, so an unescaped `#1 Book.azw3` points at the whole `documents` folder.
 - Every operation that touches the Kindle goes through `kindleActivity.run(kind, fn)`: it queues them and drives the "safe to unplug" status. Use `kindleActivity.track(kind, fn)` around a longer job made of several `run()` calls. Never wait for `run()` inside another `run()`: it deadlocks. Give each operation a time limit.
-- `kindle-watch.js` must not touch the Kindle to see whether it is there. It reads `/sys` and mount folder names every 2 s on Linux, and queries Plug and Play after `WM_DEVICECHANGE` or window focus on Windows. A change leads to a scan, repeated for about two minutes while an Amazon device is plugged in but not readable (locked). Nothing is scanned during a send. The window gets `kindles-changed` (device list) and `kindle-activity` (`{ busy, kind }`).
+- `kindle-watch.js` must not touch the Kindle to see whether it is there. It reads `/sys` and mount folder names every 2 s on Linux, and queries Plug and Play after `WM_DEVICECHANGE` or window focus on Windows. A change leads to a scan, repeated while an Amazon device is plugged in but not readable (asleep, locked, not in MTP mode): often for two minutes, then once a minute. Nothing is scanned during a send. The window gets `kindles-changed` (device list) and `kindle-activity` (`{ busy, kind }`).
 - jmtpfs takes the USB connection from the desktop, so automatic scans skip it for the first three tries.
 - Copies to a USB-drive Kindle are flushed (`flushToDrive`) before they count as done.
 - Never kill `kiod6`: it owns the USB MTP connection on KDE.

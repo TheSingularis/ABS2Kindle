@@ -12,16 +12,17 @@ Versions correspond to git tags.
 ### Added
 - The app notices by itself when you plug in or remove your Kindle, so you no longer need to click **Refresh**. If the Kindle is locked, unlock it and it appears shortly after
 - A status icon under your Kindle's name shows when the app is sending, removing or reading books, and a green tick when it is safe to unplug
-- Library picker: if your server has more than one book library, choose which one to show from the sidebar. The app remembers your choice
+- Windows: Kindles that show up as a drive letter, which older models do, are now found
+- Windows: a Kindle you have renamed is now found
+- Library picker: if your server has more than one library with ebooks, choose which one to show from the sidebar. The app remembers your choice
 - **Clear** button beside the number of selected books
 - **No ebook** filter, to see the audiobooks that have nothing to send to a Kindle
 - New Help tab in Settings. **Copy Diagnostics** copies your app and system versions, a few settings and the recent log, ready to paste into a problem report. Your server address, API key, sign-in tokens and book titles are left out
 - ABS2Kindle now keeps a small log of what it does, so problems can be traced after they happen. It never grows past about 1 MB, and **Open Log Folder** on the Help tab shows you where it is
-- Windows: Kindles that show up as a drive letter, which older models do, are now found
-- Windows: a Kindle you have renamed is now found
 
 ### Changed
 - Audiobooks with no ebook are now hidden, because they can't be sent. Comics and PDFs still show
+- The app opens a library that has ebooks, instead of whichever comes first on your server. Libraries that only hold audiobooks aren't listed
 - Book covers load as you scroll to them, so large libraries open with far less loading
 - Search waits until you stop typing before it updates the results
 

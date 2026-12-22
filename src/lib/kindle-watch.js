@@ -11,8 +11,11 @@ const WM_DEVICECHANGE = 0x0219;
 // Waits before each scan after a Kindle is plugged in. It can take a while to
 // show up: the desktop has to mount it, or the user has to unlock it first.
 const SCAN_DELAYS_MS = [2000, 3000, 5000, 10000, 20000, 30000, 30000, 30000];
+// After those, keep looking at this pace while it is plugged in: it may be
+// asleep, locked, or not in MTP mode yet.
+const SLOW_SCAN_MS = 60000;
 // jmtpfs takes the USB connection over, so give the desktop's own automount
-// this many scans to get there first.
+// this many scans to get there first. The slow scans never use it.
 const SCANS_BEFORE_MOUNT = 3;
 
 // ── What is plugged in ────────────────────────────────────────
@@ -105,6 +108,7 @@ function createKindleWatcher({
   onDevices,
   isBusy = () => false,
   scanDelays = SCAN_DELAYS_MS,
+  slowScanMs = SLOW_SCAN_MS,
   busyRetryMs = 2000,
 }) {
   let presence = null; // last known; null before the first check
@@ -126,15 +130,17 @@ function createKindleWatcher({
     onDevices(devices);
   }
 
-  function scheduleScan(attempt = 0, delay = scanDelays[attempt]) {
+  function scheduleScan(attempt = 0, delay = scanDelays[attempt] ?? slowScanMs) {
     cancelScan();
-    if (stopped || delay === undefined) return;
+    if (stopped) return;
     const id = scanId;
     scanTimer = setTimeout(async () => {
       if (isBusy()) return scheduleScan(attempt, busyRetryMs);
       let devices = [];
       try {
-        devices = await detect({ mount: attempt >= SCANS_BEFORE_MOUNT });
+        devices = await detect({
+          mount: attempt >= SCANS_BEFORE_MOUNT && attempt < scanDelays.length,
+        });
       } catch (e) {
         console.warn("kindle-watch: scan failed:", e.message);
       }
@@ -146,7 +152,7 @@ function createKindleWatcher({
       } else if (connected) {
         // Ejected but still plugged in. Leave it alone from here.
         report([]);
-      } else {
+      } else if (presence) {
         scheduleScan(attempt + 1);
       }
     }, delay);

@@ -855,11 +855,14 @@ let currentLibraryId = null;
 
 // Fetches the book libraries, fills the picker and sets currentLibraryId: the
 // one already in use, else the one remembered from last time, else the first.
+// Audiobook libraries are left out, unless no library has any ebooks.
 async function loadLibraryList() {
   const libraries = await window.api.getLibraries();
   if (libraries?.error) return { error: `Error: ${libraries.error}` };
 
-  const bookLibs = (libraries || []).filter((l) => l.mediaType === "book");
+  const allBookLibs = (libraries || []).filter((l) => l.mediaType === "book");
+  const withEbooks = allBookLibs.filter((l) => l.hasEbooks);
+  const bookLibs = withEbooks.length > 0 ? withEbooks : allBookLibs;
   if (bookLibs.length === 0) return { error: "No book libraries found." };
 
   const wanted = [currentLibraryId, settingsForRenderer.libraryId];
@@ -928,7 +931,9 @@ function renderGrid(books) {
   const grid = document.getElementById("book-grid");
 
   if (books.length === 0) {
-    grid.innerHTML = '<div class="empty-state">No books found.</div>';
+    grid.innerHTML = `<div class="empty-state">${
+      allBooks.some(hasEbook) ? "No books found." : "No ebooks in this library."
+    }</div>`;
     return;
   }
 
