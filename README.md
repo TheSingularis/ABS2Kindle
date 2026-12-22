@@ -35,7 +35,7 @@ ABS2Kindle is a desktop app for Linux and Windows. Pick books from your Audioboo
 ## Features
 
 - **Browse your library.** A Home view with your ABS shelves (Continue Series, Recently Added, Discover, Read Again) and an All Books grid with search, sort and filters.
-- **Send in one click.** Select any number of books and send them together. Up to three are prepared at once, with live progress for each.
+- **Send in one click.** Select any number of books, across searches and libraries, and send them together. Up to three are prepared at once, with live progress for each. Cancel at any time, or retry only the books that failed.
 - **Covers on your Kindle.** Each book's ASIN (the ID that lets your Kindle match the book to Amazon's catalogue) is written into the file, so the Kindle shows the real cover.
 - **Comics.** CBZ, CBR and CB7 files are converted too, with Calibre or, if it's installed, [Kindle Comic Converter](https://github.com/ciromattia/kcc) (KCC).
 - **PDFs** are sent as they are.
@@ -125,9 +125,12 @@ Connect it by USB, unlock it, and wait until it shows that it's connected. Click
 
 Go to **All Books** or **Home**, click the books you want (they get an amber outline), and click **Send to Kindle** at the bottom right.
 
-![Sending five books: two done, three still converting](docs/images/transfer-progress.png)
+![Sending five books, with a Cancel button: one done, one copying, two converting and one waiting](docs/images/transfer-progress.png)
 
 Each book shows its progress: downloading, converting, copying, done. When everything's finished, click **Done**. The books are now in your Kindle's library and get an **On Kindle** badge in ABS2Kindle.
+
+- **Cancel** stops the send. Books that haven't been copied yet stop straight away and stay selected, so you can send them later. If a book is being copied, that copy finishes first, so your Kindle never ends up with half a book.
+- **Retry failed** appears when some books couldn't be sent. Fix the problem, for example by plugging your Kindle back in, and click it to try only those books again.
 
 ## Using ABS2Kindle
 
@@ -135,15 +138,17 @@ Each book shows its progress: downloading, converting, copying, done. When every
 
 ![The Home view with Continue Series, Recently Added and Discover shelves](docs/images/home.png)
 
-Home shows the same shelves as the Audiobookshelf home page: **Continue Series**, **Recently Added**, **Discover** and **Read Again**. Shelves fill in as you use Audiobookshelf. Click books on any shelf to select them for sending.
+Home shows the same shelves as the Audiobookshelf home page: **Continue Series**, **Recently Added**, **Discover** and **Read Again**. Shelves fill in as you use Audiobookshelf. Audiobooks with no ebook are left out. Click books on any shelf to select them for sending.
 
 ### All Books
 
-The full library as a grid. Use the toolbar to:
+Every ebook, comic and PDF in the library as a grid. Use the toolbar to:
 
-- **Search** by title or author
+- **Search** by title or author. Results update when you stop typing
 - **Sort** by date added (newest first), title or author
-- **Filter** to all books, books with an ASIN, or books missing one
+- **Filter** to all ebooks, books with an ASIN, or books missing one. **No ebook** lists the audiobooks that are hidden because they have nothing to send
+
+Books stay selected while you search, sort, filter or change view, so you can gather several and send them together. The bottom bar shows how many are selected. Click **Clear** to start again.
 
 Each cover can show two badges:
 
@@ -153,13 +158,15 @@ Each cover can show two badges:
 | Amber dash, top right | No ASIN. The book still sends, but your Kindle may show a plain cover. Add the ASIN in Audiobookshelf (**Match** or edit the book's details) to fix this |
 | Green Kindle, bottom left | The book is already on the connected Kindle |
 
-ABS2Kindle uses the first book library on your server.
+### Choosing a library
+
+If your server has more than one book library, pick one from the list at the top of the sidebar. Home and All Books both show that library, and ABS2Kindle remembers it for next time. You can select books from several libraries and send them together.
 
 ### Your Kindle
 
 ![The Kindle view listing the books on a Kindle Paperwhite](docs/images/kindle-device.png)
 
-Click your Kindle in the sidebar to see what's on it. Books sent from ABS2Kindle are matched to your library and show their cover and author. Files added some other way show their file name. Click the bin icon to remove a book from the Kindle. Click **Library** to go back.
+Click your Kindle in the sidebar to see what's on it. Books sent from ABS2Kindle are matched to your library and show their cover and author. Files added some other way show their file name. Click the bin icon to remove a book from the Kindle. ABS2Kindle asks first, and warns you if the file doesn't match a book in your library, because it may be your only copy. Click **Library** to go back.
 
 ## Settings
 
@@ -197,7 +204,7 @@ For each book, ABS2Kindle:
    - **Comics** become AZW3 with one page per screen, or MOBI if KCC is used
    - **PDFs** aren't converted
 3. **Adds the ASIN** from Audiobookshelf to the AZW3, so the Kindle can look up the cover. Calibre normally writes a random ID there. Skipped if the book has no ASIN, and for KCC files, which must not be modified.
-4. **Copies** the file to the Kindle's `documents` folder, named after the book's title.
+4. **Copies** the file to the Kindle's `documents` folder, named after the book's title. If a different book already has that name, the author is added, for example `Selected Poems - Robert Frost.azw3`. Sending a book again replaces its own file.
 
 Up to three books download and convert at the same time. Copies to the Kindle happen one at a time, because a Kindle only handles one USB transfer at once.
 
@@ -211,8 +218,8 @@ For the details of the ASIN step, see [`.vscode/notes/azw3-asin-injection.md`](.
 - Try another USB cable or port. Some cables only charge.
 - On Linux, see [How ABS2Kindle finds your Kindle](#how-abs2kindle-finds-your-kindle) below for what your desktop needs.
 
-**"Device busy" or "Dolphin may be holding the device"** (Linux)
-Another app is using the Kindle, usually a file manager window showing it. Close that window and send again. On KDE this shouldn't happen, because ABS2Kindle shares KDE's own connection to the Kindle.
+**"Device busy" or "Another app may be using the Kindle"** (Linux)
+Usually a file manager window (Files, Dolphin) is showing the Kindle. Close that window and send again. On KDE this shouldn't happen, because ABS2Kindle shares KDE's own connection to the Kindle.
 
 **"Calibre not found"**
 Install Calibre (see [Requirements](#installing-calibre)) and restart ABS2Kindle.

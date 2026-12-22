@@ -39,15 +39,18 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/auth.js` | `createAuth()`: picks the token for each ABS call (`withToken`), renews SSO access tokens and retries once on 401 |
 | `src/lib/abs-client.js` | `absRequest()` (GET `/api/<endpoint>` with Bearer token, JSON) and `downloadFile()` |
 | `src/lib/kindle-detect.js` | Finds Kindles: GVFS/USB mounts, KDE kmtpd over D-Bus, jmtpfs, Windows Shell.Application |
+| `src/lib/cancel.js` | Cancelling a send: `throwIfCancelled(signal)` and `execFileCancellable()`, which stops a converter and calls back once it has gone |
 | `src/lib/kindle-transfer.js` | Format sniffing, `ebook-convert`, ASIN read/write in EXTH 113, `copyToKindle()` for each device type |
 | `src/lib/updater.js` | Updates: `runVelopackStartup()` (first line of `main.js`) and `createUpdater()` |
 | `src/lib/legacy-install.js` | `removeOldWindowsInstall()`: Velopack's after-install hook runs the old NSIS uninstaller, so the new installer replaces an old install |
+| `src/lib/kindle-names.js` | `createKindleNames()`: the file name for each book, and the record of which item each file came from |
+| `src/lib/close-guard.js` | `createCloseGuard()`: asks before the window closes during a send |
 | `src/lib/log.js` | The log file (`logs/abs2kindle.log` in userData, plus one `.old`, 512 KB each). `startLog()` copies `console.*` into it; `logIpcFailures()` logs every IPC result with an `error`, never the arguments |
 | `src/lib/redact.js` | `createRedactor()`: removes secrets, addresses, user names, devices and book titles before a line is written |
 | `src/lib/diagnostics.js` | `buildDiagnostics()`: the text behind Copy Diagnostics |
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
-| `test/` | `comic.test.js`, `auth.test.js`, `updater.test.js`, `legacy-install.test.js` and `log.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `test/` | `cancel.test.js`, `comic.test.js`, `auth.test.js`, `updater.test.js`, `legacy-install.test.js`, `log.test.js`, `close-guard.test.js`, `copy-queue.test.js`, `kindle-names.test.js` (compares names with `main`) and `windows-copy.test.js` (runs the copy script in PowerShell, skipped without it) (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/release-notes.js` | Release body for a tag: its CHANGELOG block plus install notes. `release.yml` uses it and names the release `ABS2Kindle vX.Y.Z (Patch release)` |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
@@ -62,8 +65,9 @@ Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS
 - `accessToken`, `refreshToken`: the SSO session (ABS 2.26+). `get-settings` never returns `refreshToken`; it adds `authToken`, the token to use in cover URLs
 - `comicConverter` (`auto` | `calibre` | `kcc`), `kccPath`, `kccProfile` (a key of `KCC_PROFILES`), `comicManga`, `comicColor`
 - `autoCheckUpdates` (missing means on)
+- `libraryId`: the book library picked in the sidebar (missing or gone from the server means the first one)
 
-`kindle-asin-cache.json` in the same folder maps a filename on a Windows MTP Kindle to its ASIN, because Windows MTP can't read files in place.
+`kindle-asin-cache.json` in the same folder maps a filename on a Windows MTP Kindle to its ASIN, because Windows MTP can't read files in place. `kindle-sent-files.json` maps each file the app sent, per Kindle, to its ABS item id.
 
 ## Authentication
 
@@ -88,9 +92,11 @@ Up to 3 books are processed at once; the copy to the Kindle is serialised becaus
    - **Comic:** KCC (`kcc-c2e`, MOBI, never modified) or Calibre (AZW3, ASIN patched; a failed patch is not fatal), following `comicConverter`. `auto` falls back to Calibre when KCC is missing or fails.
    - **PDF:** sent unchanged.
    - Anything else: error.
-4. Copy to the Kindle as `<title with <>:"/\|?* replaced by _, max 80 chars>.<ext>`.
+4. Copy to the Kindle as `<title with <>:"/\|?* replaced by _, max 80 chars>.<ext>`. When a *different* book already has that name, `kindle-names.js` adds the author: `<title> - <author>.<ext>`, still at most 80 characters before the extension. It decides by recorded item id, then by ASIN. If neither settles it, the file is overwritten. For MTP devices it uses the last book listing instead of asking the Kindle again.
 
-Progress goes to the renderer as `transfer-progress` events `{ current, total, itemId, status, title?, error? }`. `status` is `downloading`, `converting`, `copying`, `done`, `error`, `calibre-missing` or `dolphin-blocking`. A `dolphin-blocking` failure aborts the copies still queued.
+Progress goes to the renderer as `transfer-progress` events `{ current, total, itemId, status, title?, error? }`. `status` is `downloading`, `converting`, `copying`, `done`, `error`, `cancelled`, `calibre-missing` or `dolphin-blocking`. A `dolphin-blocking` failure aborts the copies still queued; any other failure only affects its own book.
+
+`cancel-send` aborts the running send's `AbortSignal`. Downloads and converters stop at once and their temp files are deleted. A copy that has started is never interrupted, because kmtpd and Windows can't stop one without leaving a partial file on the Kindle. Cancelled books return `{ ok: false, error: "cancelled" }`. **Retry failed** sends the failed books again through the same `sendBooks()` in the renderer.
 
 ## Log and diagnostics
 
@@ -129,6 +135,7 @@ Releases ship two kinds of package:
 - Never kill `kiod6`: it owns the USB MTP connection on KDE.
 - kmtpd handles one operation at a time; run `kioclient5` calls one after another.
 - Windows: every string put into a PowerShell script must escape single quotes (`s.replace(/'/g, "''")`). Windows MTP can't read files in place, so ASINs are cached after each send and resolved in the background (`kindle-asin-resolved` events).
+- Windows `CopyHere` doesn't report when it finishes or fails, and stops if PowerShell exits. `buildWindowsCopyScript()` polls until the Kindle lists the file at its full size; don't report success on the file name alone.
 - `delete-kindle-book` rejects filenames containing `/`, `\` or `..`. Keep that check.
 - Some older code builds shell strings for `execSync` (`kioclient5`, `which`). For new code, use `execFile` / `spawn` with an argument array.
 
@@ -138,6 +145,10 @@ Releases ship two kinds of package:
 - Frameless window: `#titlebar` holds the wordmark and the minimise / maximise / close buttons.
 - Views: Home (ABS personalised shelves), Library (grid with search, sort, filter), Kindle (books on a device), Settings. `showView(name)` switches them.
 - Settings has tabs (`.settings-tab` / `#settings-panel-<name>`: `server`, `comics`, `updates`, `help`); `showSettingsTab(name)` switches them. A new setting goes in the panel it belongs to, or a new tab. The auth pill slider measures its buttons, so it is repositioned whenever the Server tab is shown.
+- `selectedBooks` (item id → item) is shared by Home and the library grid and survives re-renders, view changes and library changes. Change it through `toggleBookSelection()` / `clearSelection()`; never clear it when drawing.
+- `hasEbook(item)` reads `media.ebookFormat`, which ABS leaves out of list responses when an item has no main ebook. Items without one only show under the "No ebook" filter.
+- `confirmDialog({ title, body, confirmLabel })` asks before something that can't be undone. Cancel has the focus.
+- Set `img.loading = "lazy"` before `img.src` on covers.
 - `applyFilters()` is the one way to re-render the library grid; call it rather than firing synthetic `input` events.
 - External links open in the system browser through `setWindowOpenHandler`.
 - Single-instance lock: a second launch quits. On Windows, kill leftover `electron.exe` processes before relaunching during development.

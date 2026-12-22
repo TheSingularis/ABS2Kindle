@@ -343,6 +343,7 @@ button svg.icon {
     border-color: var(--accent);
 }
 
+#library-picker,
 #sort-by,
 #filter-by {
     -webkit-app-region: no-drag;
@@ -363,15 +364,24 @@ button svg.icon {
     white-space: nowrap;
 }
 
+#library-picker:focus,
 #sort-by:focus,
 #filter-by:focus {
     border-color: var(--accent);
 }
 
+#library-picker:hover,
 #sort-by:hover,
 #filter-by:hover {
     color: var(--text);
     border-color: var(--text3);
+}
+
+/* Library picker — in the sidebar, above Home and All Books */
+#library-picker {
+    width: 100%;
+    margin-bottom: 4px;
+    text-overflow: ellipsis;
 }
 
 /* Book grid */
@@ -406,6 +416,11 @@ button svg.icon {
 .book-card.selected {
     border-color: var(--accent);
     background: var(--surface);
+}
+
+/* Audiobook with no ebook — only listed by the "No ebook" filter */
+.book-card.no-ebook .book-cover-wrap {
+    opacity: 0.45;
 }
 
 .book-cover-wrap {
@@ -1354,7 +1369,8 @@ button.secondary:hover {
    Transfer Progress Overlay
    ──────────────────────────────────────────────────────────── */
 
-#transfer-overlay {
+#transfer-overlay,
+#confirm-overlay {
     position: fixed;
     inset: 0;
     z-index: 100;
@@ -1363,6 +1379,40 @@ button.secondary:hover {
     align-items: center;
     justify-content: center;
     backdrop-filter: blur(2px);
+}
+
+/* Confirm dialog — the transfer dialog's look, sized for a question */
+#confirm-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    width: 400px;
+    max-width: calc(100vw - 48px);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+}
+
+#confirm-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+}
+
+#confirm-body {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text2);
+    overflow-wrap: anywhere;
+}
+
+#confirm-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
 }
 
 #transfer-panel {
@@ -1502,10 +1552,11 @@ button.secondary:hover {
     color: #ef4444;
 }
 
-/* Footer with close button */
+/* Footer: Cancel while sending, then Retry failed and Done */
 #transfer-footer {
     display: flex;
     justify-content: flex-end;
+    gap: 8px;
     border-top: 1px solid var(--border);
     padding-top: 12px;
     margin-top: -4px;

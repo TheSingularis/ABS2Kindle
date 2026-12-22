@@ -12,7 +12,8 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { execFile, execFileSync } = require("child_process");
+const { execFileSync } = require("child_process");
+const { throwIfCancelled, execFileCancellable } = require("./cancel");
 
 const CALIBRE_NOT_FOUND_ERROR = "CALIBRE_NOT_FOUND";
 
@@ -268,9 +269,10 @@ function detectKcc(customPath) {
 
 // ── Converters ───────────────────────────────────────────────
 
-function run(cmd, args, timeout) {
+function run(cmd, args, timeout, { signal, env } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { timeout, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const options = { timeout, maxBuffer: 16 * 1024 * 1024, env };
+    execFileCancellable(cmd, args, options, signal, (err, stdout, stderr) => {
       if (!err) return resolve({ stdout, stderr });
       err.stdout = stdout;
       err.stderr = stderr;
@@ -295,14 +297,26 @@ function calibreComicArgs(inPath, outPath, { title, author, manga, color }) {
   return args;
 }
 
-async function convertComicWithCalibre(ebookConvert, inPath, outPath, opts) {
+async function convertComicWithCalibre(ebookConvert, inPath, outPath, opts, signal) {
   if (fs.existsSync(outPath)) fs.unlinkSync(outPath);
+  // Calibre unpacks every page to its temporary folder and can't tidy it up
+  // when it's stopped part way, so give it one that is removed afterwards.
+  const workDir = fs.mkdtempSync(path.join(path.dirname(outPath), "abs2k_calibre_"));
   try {
-    await run(ebookConvert, calibreComicArgs(inPath, outPath, opts), 900_000);
+    await run(ebookConvert, calibreComicArgs(inPath, outPath, opts), 900_000, {
+      signal,
+      env: { ...process.env, CALIBRE_TEMP_DIR: workDir },
+    });
   } catch (err) {
+    throwIfCancelled(signal);
     if (err.code === "ENOENT") throw new Error(CALIBRE_NOT_FOUND_ERROR);
     const detail = (err.stderr || "").trim().split("\n").slice(-3).join(" ");
     throw new Error(`Calibre comic conversion failed${detail ? `: ${detail}` : ""}`);
+  } finally {
+    // A leftover folder isn't an error.
+    await fs.promises
+      .rm(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      .catch(() => {});
   }
   if (!fs.existsSync(outPath)) throw new Error("Calibre did not produce an output file");
   return outPath;
@@ -319,11 +333,12 @@ function kccArgs(kcc, inPath, outDir, { title, author, manga, color, profile }) 
   return args;
 }
 
-async function convertComicWithKcc(kcc, inPath, outDir, opts) {
+async function convertComicWithKcc(kcc, inPath, outDir, opts, signal) {
   fs.mkdirSync(outDir, { recursive: true });
   try {
-    await run(kcc.cmd, kccArgs(kcc, inPath, outDir, opts), 900_000);
+    await run(kcc.cmd, kccArgs(kcc, inPath, outDir, opts), 900_000, { signal });
   } catch (err) {
+    throwIfCancelled(signal);
     const detail = ((err.stderr || "") + (err.stdout || "")).trim().split("\n").slice(-3).join(" ");
     throw new Error(`KCC conversion failed${detail ? `: ${detail}` : ""}`);
   }
@@ -348,9 +363,10 @@ async function convertComicWithKcc(kcc, inPath, outDir, opts) {
  * @param {object} p.settings      { comicConverter: 'auto'|'calibre'|'kcc', comicManga, comicColor, kccProfile, kccPath }
  * @param {object} p.meta          { title, author }
  * @param {function} [p.log]
+ * @param {AbortSignal} [p.signal] stops the converter; rejects with CANCELLED_ERROR
  * @returns {Promise<{ outPath: string, ext: 'azw3'|'mobi', converter: 'calibre'|'kcc', cleanupDir: string|null }>}
  */
-async function convertComic({ srcPath, tmpDir, itemId, ebookConvert, settings = {}, meta = {}, log = console.warn }) {
+async function convertComic({ srcPath, tmpDir, itemId, ebookConvert, settings = {}, meta = {}, log = console.warn, signal }) {
   const mode = ["auto", "calibre", "kcc"].includes(settings.comicConverter)
     ? settings.comicConverter
     : "auto";
@@ -367,10 +383,11 @@ async function convertComic({ srcPath, tmpDir, itemId, ebookConvert, settings = 
     if (kcc.found) {
       const outDir = fs.mkdtempSync(path.join(tmpDir || os.tmpdir(), `abs2k_kcc_${itemId}_`));
       try {
-        const outPath = await convertComicWithKcc(kcc, srcPath, outDir, opts);
+        const outPath = await convertComicWithKcc(kcc, srcPath, outDir, opts, signal);
         return { outPath, ext: "mobi", converter: "kcc", cleanupDir: outDir };
       } catch (e) {
         fs.rmSync(outDir, { recursive: true, force: true });
+        throwIfCancelled(signal); // don't start again with Calibre
         if (mode === "kcc") throw e;
         log(`convertComic: ${e.message} — falling back to Calibre`);
       }
@@ -384,7 +401,7 @@ async function convertComic({ srcPath, tmpDir, itemId, ebookConvert, settings = 
   }
 
   const outPath = path.join(tmpDir || os.tmpdir(), `abs2k_${itemId}.azw3`);
-  await convertComicWithCalibre(ebookConvert, srcPath, outPath, opts);
+  await convertComicWithCalibre(ebookConvert, srcPath, outPath, opts, signal);
   return { outPath, ext: "azw3", converter: "calibre", cleanupDir: null };
 }
 

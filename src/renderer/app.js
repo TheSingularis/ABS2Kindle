@@ -21,6 +21,53 @@ function iconHtml(id) {
   return `<svg class="icon"><use href="#icon-${id}"></use></svg>`;
 }
 
+// ── Confirm dialog ────────────────────────────────────────────
+// Asks a yes/no question in the app's own style. Resolves to true only when
+// the confirm button is pressed; Cancel, Escape and a click outside are "no".
+function confirmDialog({ title, body, confirmLabel }) {
+  const overlay = document.getElementById("confirm-overlay");
+  const okBtn = document.getElementById("btn-confirm-ok");
+  const cancelBtn = document.getElementById("btn-confirm-cancel");
+  document.getElementById("confirm-title").textContent = title;
+  document.getElementById("confirm-body").textContent = body;
+  okBtn.textContent = confirmLabel;
+
+  const previousFocus = document.activeElement;
+  overlay.classList.remove("hidden");
+  cancelBtn.focus();
+
+  return new Promise((resolve) => {
+    const finish = (answer) => {
+      overlay.classList.add("hidden");
+      okBtn.removeEventListener("click", onOk);
+      cancelBtn.removeEventListener("click", onCancel);
+      overlay.removeEventListener("click", onBackdrop);
+      document.removeEventListener("keydown", onKey, true);
+      previousFocus?.focus?.();
+      resolve(answer);
+    };
+    const onOk = () => finish(true);
+    const onCancel = () => finish(false);
+    const onBackdrop = (e) => {
+      if (e.target === overlay) finish(false);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        finish(false);
+      } else if (e.key === "Tab") {
+        // Keep the focus on the dialog's two buttons.
+        e.preventDefault();
+        (document.activeElement === cancelBtn ? okBtn : cancelBtn).focus();
+      }
+    };
+    okBtn.addEventListener("click", onOk);
+    cancelBtn.addEventListener("click", onCancel);
+    overlay.addEventListener("click", onBackdrop);
+    document.addEventListener("keydown", onKey, true);
+  });
+}
+
 // ── Navigation ────────────────────────────────────────────────
 const views = {
   home: document.getElementById("view-home"),
@@ -50,9 +97,8 @@ function showView(name) {
     .getElementById("nav-settings")
     .classList.toggle("active", name === "settings");
 
-  // Switching views always discards any library selection.
-  selectedBooks.clear();
-  updateBottomBar();
+  // The selection is shared by every view, so mark it on whichever cards show.
+  syncSelectedCards();
 }
 
 document.getElementById("nav-library").addEventListener("click", () => {
@@ -215,10 +261,10 @@ async function loadKindleBooks(device) {
   }
 
   // Build lookups for matching Kindle files back to ABS library items.
-  // Priority: ASIN (definitive) → sanitized title stem (fallback).
+  // Priority: ASIN → item id (files this app sent) → sanitized title stem.
   const bookByAsin = new Map();
   const bookByTitle = new Map();
-  for (const book of allBooks) {
+  for (const book of knownBooks.values()) {
     const asin = book.media?.metadata?.asin;
     const title = book.media?.metadata?.title;
     if (asin) bookByAsin.set(asin, book);
@@ -232,7 +278,8 @@ async function loadKindleBooks(device) {
   // badges appear immediately without requiring a manual refresh.
   // Track both ASIN and title-stem so renderGrid can match either way.
   kindleBookStems.clear();
-  for (const { filename, asin } of result.files) {
+  for (const { filename, asin, itemId } of result.files) {
+    if (itemId) kindleBookStems.add(`id:${itemId}`);
     if (asin) {
       // Store the ASIN directly so renderGrid can look it up
       kindleBookStems.add(`asin:${asin}`);
@@ -244,11 +291,13 @@ async function loadKindleBooks(device) {
 
   listEl.innerHTML = "";
   const rowMap = new Map(); // filename → row element, for live ASIN updates
-  result.files.forEach(({ filename, asin }) => {
+  result.files.forEach(({ filename, asin, itemId }) => {
     const stem = stemFromFilename(filename);
-    // ASIN match is definitive; fall back to sanitized title stem
     const matchedBook =
-      (asin && bookByAsin.get(asin)) ?? bookByTitle.get(stem) ?? null;
+      (asin && bookByAsin.get(asin)) ||
+      (itemId && knownBooks.get(itemId)) ||
+      bookByTitle.get(stem) ||
+      null;
     const hasCover = matchedBook && matchedBook.media?.coverPath;
     const displayTitle = matchedBook?.media?.metadata?.title ?? stem;
     const displayAuthor = matchedBook?.media?.metadata?.authorName ?? "";
@@ -256,12 +305,14 @@ async function loadKindleBooks(device) {
     const row = document.createElement("div");
     row.className = "kindle-book-row";
     row.dataset.filename = filename;
+    row.dataset.inLibrary = matchedBook ? "true" : "false";
 
     // Cover thumbnail
     const thumbEl = document.createElement("div");
     thumbEl.className = "kindle-book-thumb";
     if (hasCover) {
       const img = document.createElement("img");
+      img.loading = "lazy";
       img.src = `${settingsForRenderer.serverUrl}/api/items/${matchedBook.id}/cover?token=${settingsForRenderer.authToken}`;
       img.alt = "";
       img.onerror = () => {
@@ -292,8 +343,23 @@ async function loadKindleBooks(device) {
 
     const removeBtn = document.createElement("button");
     removeBtn.className = "secondary kindle-remove-btn";
+    removeBtn.title = "Remove from Kindle";
+    removeBtn.setAttribute("aria-label", `Remove ${displayTitle} from Kindle`);
     removeBtn.appendChild(icon("trash"));
     removeBtn.addEventListener("click", async () => {
+      // On Windows the match can arrive after the list is drawn, so read the
+      // title and the match again now.
+      const inLibrary = row.dataset.inLibrary === "true";
+      const confirmed = await confirmDialog({
+        title: "Remove this book from your Kindle?",
+        body:
+          `“${nameEl.textContent}” will be deleted from ${device.name}. ` +
+          (inLibrary
+            ? "It stays in Audiobookshelf, so you can send it again."
+            : "It doesn't match a book in your library, so this may be your only copy. You can't undo this."),
+        confirmLabel: "Remove",
+      });
+      if (!confirmed) return;
       removeBtn.disabled = true;
       removeBtn.innerHTML = "";
       removeBtn.appendChild(icon("trash"));
@@ -346,11 +412,13 @@ async function loadKindleBooks(device) {
           const entry = rowMap.get(filename);
           const matchedBook = bookByAsin.get(asin);
           if (entry && matchedBook) {
+            entry.row.dataset.inLibrary = "true";
             // Swap in cover image
             if (matchedBook.media?.coverPath) {
               const { thumbEl } = entry;
               thumbEl.innerHTML = "";
               const img = document.createElement("img");
+              img.loading = "lazy";
               img.src = `${settingsForRenderer.serverUrl}/api/items/${matchedBook.id}/cover?token=${settingsForRenderer.authToken}`;
               img.alt = "";
               img.onerror = () => {
@@ -399,7 +467,18 @@ document
   .addEventListener("click", () => window.api.windowClose());
 
 // ── Search / Sort / Filter ───────────────────────────────────
+// True when Audiobookshelf has an ebook, comic or PDF for the item. Library
+// and shelf lists carry it as `media.ebookFormat` ("epub", "cbz", "pdf"…),
+// which is left out for items that only have audio.
+function hasEbook(item) {
+  return !!(item.media?.ebookFormat || item.media?.ebookFile);
+}
+
 function applyFilters() {
+  // Until the library has loaded, leave the grid's loading, setup or error
+  // message alone.
+  if (!libraryLoaded) return;
+
   const q = document.getElementById("search").value.toLowerCase();
   const sortBy = document.getElementById("sort-by").value;
   const filterBy = document.getElementById("filter-by").value;
@@ -408,6 +487,7 @@ function applyFilters() {
     const title = b.media?.metadata?.title?.toLowerCase() ?? "";
     const author = b.media?.metadata?.authorName?.toLowerCase() ?? "";
     if (q && !title.includes(q) && !author.includes(q)) return false;
+    if (hasEbook(b) === (filterBy === "no-ebook")) return false;
     if (filterBy === "has-asin" && !b.media?.metadata?.asin) return false;
     if (filterBy === "missing-asin" && b.media?.metadata?.asin) return false;
     return true;
@@ -431,7 +511,13 @@ function applyFilters() {
   renderGrid(books);
 }
 
-document.getElementById("search").addEventListener("input", applyFilters);
+// Search once typing stops, rather than redrawing the grid for every letter.
+const SEARCH_DELAY_MS = 250;
+let searchTimer = null;
+document.getElementById("search").addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(applyFilters, SEARCH_DELAY_MS);
+});
 document.getElementById("sort-by").addEventListener("change", applyFilters);
 document.getElementById("filter-by").addEventListener("change", applyFilters);
 
@@ -457,29 +543,22 @@ let homeLoaded = false;
 async function loadHome() {
   const container = document.getElementById("home-shelves");
 
-  // Only re-fetch if we don't have a library yet.
+  // Only fetch the library list if we don't have a library yet.
   if (!currentLibraryId) {
-    // Make sure the library list has been fetched so we have an ID.
-    const libraries = await window.api.getLibraries();
-    if (libraries?.error) {
-      container.innerHTML = `<div class="empty-state">Error: ${libraries.error}</div>`;
+    const { error } = await loadLibraryList();
+    if (error) {
+      container.innerHTML = `<div class="empty-state">${error}</div>`;
       return;
     }
-    const bookLibs = (libraries || []).filter((l) => l.mediaType === "book");
-    if (bookLibs.length === 0) {
-      container.innerHTML =
-        '<div class="empty-state">No book libraries found.</div>';
-      return;
-    }
-    currentLibraryId = bookLibs[0].id;
   }
 
   container.innerHTML = '<div class="empty-state">Loading…</div>';
   homeLoaded = false;
 
-  const result = await window.api.getPersonalized({
-    libraryId: currentLibraryId,
-  });
+  const libraryId = currentLibraryId;
+  const result = await window.api.getPersonalized({ libraryId });
+  // Another library was picked while this one was loading.
+  if (libraryId !== currentLibraryId) return;
 
   if (!result.ok) {
     container.innerHTML = `<div class="empty-state">Error: ${result.error}</div>`;
@@ -493,8 +572,15 @@ async function loadHome() {
 function renderHomeShelves(shelves, container) {
   container.innerHTML = "";
 
+  // Leave out audiobooks with no ebook: they can't be sent to a Kindle.
+  const sendableShelves = shelves.map((s) =>
+    s.type === "book"
+      ? { ...s, entities: (s.entities ?? []).filter(hasEbook) }
+      : s,
+  );
+
   // Filter to shelves we care about; keep original order from the server.
-  const visibleShelves = shelves.filter((s) => {
+  const visibleShelves = sendableShelves.filter((s) => {
     if (s.entities.length === 0) return false;
     // Skip podcast/episode-only shelves — we only handle ebooks here.
     if (s.type === "episode") return false;
@@ -549,18 +635,21 @@ function buildHomeBookCard(item) {
 
   const card = document.createElement("div");
   card.className = "home-book-card";
+  card.classList.toggle("selected", selectedBooks.has(item.id));
   card.dataset.id = item.id;
 
   // On-Kindle badge check
   const asinKey = asin ? `asin:${asin}` : null;
   const isOnKindle =
     (asinKey !== null && kindleBookStems.has(asinKey)) ||
+    kindleBookStems.has(`id:${item.id}`) ||
     kindleBookStems.has(sanitizeTitle(title));
 
   const coverEl = document.createElement("div");
   coverEl.className = "home-book-cover";
   if (hasCover) {
     const img = document.createElement("img");
+    img.loading = "lazy";
     img.src = `${settingsForRenderer.serverUrl}/api/items/${item.id}/cover?token=${settingsForRenderer.authToken}`;
     img.alt = "";
     img.addEventListener("error", () => {
@@ -608,15 +697,7 @@ function buildHomeBookCard(item) {
   card.appendChild(titleEl);
   if (author) card.appendChild(authorEl);
 
-  card.addEventListener("click", () => {
-    const isSelected = card.classList.toggle("selected");
-    if (isSelected) {
-      selectedBooks.add(item.id);
-    } else {
-      selectedBooks.delete(item.id);
-    }
-    updateBottomBar();
-  });
+  card.addEventListener("click", () => toggleBookSelection(item));
 
   return card;
 }
@@ -638,6 +719,7 @@ function buildSeriesCard(series) {
   } else {
     previewBooks.forEach((b) => {
       const img = document.createElement("img");
+      img.loading = "lazy";
       img.src = `${settingsForRenderer.serverUrl}/api/items/${b.id}/cover?token=${settingsForRenderer.authToken}`;
       img.alt = "";
       img.addEventListener("error", () => {
@@ -669,8 +751,49 @@ function buildSeriesCard(series) {
 
 // ── Library ───────────────────────────────────────────────────
 let allBooks = [];
-let selectedBooks = new Set();
+// True once allBooks holds the picked library, even if that library is empty.
+let libraryLoaded = false;
+// Every book seen in any library since the app started, by item id. Books on
+// the Kindle are matched against these, not only the library being shown.
+const knownBooks = new Map();
+// Item id → item. Kept while searching, filtering and changing view or library.
+const selectedBooks = new Map();
 let currentLibraryId = null;
+
+// Fetches the book libraries, fills the picker and sets currentLibraryId: the
+// one already in use, else the one remembered from last time, else the first.
+async function loadLibraryList() {
+  const libraries = await window.api.getLibraries();
+  if (libraries?.error) return { error: `Error: ${libraries.error}` };
+
+  const bookLibs = (libraries || []).filter((l) => l.mediaType === "book");
+  if (bookLibs.length === 0) return { error: "No book libraries found." };
+
+  const wanted = [currentLibraryId, settingsForRenderer.libraryId];
+  currentLibraryId =
+    wanted.find((id) => id && bookLibs.some((l) => l.id === id)) ??
+    bookLibs[0].id;
+
+  const picker = document.getElementById("library-picker");
+  picker.replaceChildren(
+    ...bookLibs.map((l) => new Option(l.name, l.id)),
+  );
+  picker.value = currentLibraryId;
+  // With one library there is nothing to pick.
+  picker.classList.toggle("hidden", bookLibs.length < 2);
+  return {};
+}
+
+document.getElementById("library-picker").addEventListener("change", (e) => {
+  currentLibraryId = e.target.value;
+  settingsForRenderer.libraryId = currentLibraryId;
+  window.api.saveSettings({ libraryId: currentLibraryId });
+
+  allBooks = [];
+  libraryLoaded = false;
+  loadLibrary();
+  if (currentView === "home") loadHome();
+});
 
 async function loadLibrary() {
   const grid = document.getElementById("book-grid");
@@ -682,29 +805,20 @@ async function loadLibrary() {
     grid.innerHTML = '<div class="empty-state">Loading libraries…</div>';
   }
 
-  const libraries = await window.api.getLibraries();
-
-  if (libraries?.error) {
-    grid.innerHTML = `<div class="empty-state">Error: ${libraries.error}</div>`;
+  const { error } = await loadLibraryList();
+  if (error) {
+    grid.innerHTML = `<div class="empty-state">${error}</div>`;
     return;
   }
-
-  // Filter to ebook libraries only (type: 'book')
-  const bookLibs = libraries.filter((l) => l.mediaType === "book");
-
-  if (bookLibs.length === 0) {
-    grid.innerHTML = '<div class="empty-state">No book libraries found.</div>';
-    return;
-  }
-
-  // Use first book library for now
-  currentLibraryId = bookLibs[0].id;
 
   if (isFirstLoad) {
     grid.innerHTML = '<div class="empty-state">Loading books…</div>';
   }
 
-  const result = await window.api.getBooks({ libraryId: currentLibraryId });
+  const libraryId = currentLibraryId;
+  const result = await window.api.getBooks({ libraryId });
+  // Another library was picked while this one was loading.
+  if (libraryId !== currentLibraryId) return;
 
   if (result?.error) {
     grid.innerHTML = `<div class="empty-state">Error: ${result.error}</div>`;
@@ -712,15 +826,13 @@ async function loadLibrary() {
   }
 
   allBooks = result.results ?? [];
+  libraryLoaded = true;
+  for (const book of allBooks) knownBooks.set(book.id, book);
   applyFilters();
 }
 
 function renderGrid(books) {
   const grid = document.getElementById("book-grid");
-
-  // Changing the grid always invalidates the current selection.
-  selectedBooks.clear();
-  updateBottomBar();
 
   if (books.length === 0) {
     grid.innerHTML = '<div class="empty-state">No books found.</div>';
@@ -752,6 +864,8 @@ function renderGrid(books) {
 
     const card = document.createElement("div");
     card.className = "book-card";
+    card.classList.toggle("selected", selectedBooks.has(book.id));
+    card.classList.toggle("no-ebook", !hasEbook(book));
     card.dataset.id = book.id;
 
     // ── On-Kindle indicator ──────────────────────────────────
@@ -759,6 +873,7 @@ function renderGrid(books) {
     const asinKey = meta.asin ? `asin:${meta.asin}` : null;
     const isOnKindle =
       (asinKey !== null && kindleBookStems.has(asinKey)) ||
+      kindleBookStems.has(`id:${book.id}`) ||
       kindleBookStems.has(sanitizeTitle(title));
 
     // Cover element — use <img> with SVG icon fallback, or just the icon
@@ -767,6 +882,7 @@ function renderGrid(books) {
     if (hasCover) {
       const img = document.createElement("img");
       img.className = "book-cover";
+      img.loading = "lazy";
       img.src = `${settingsForRenderer.serverUrl}/api/items/${book.id}/cover?token=${settingsForRenderer.authToken}`;
       img.alt = "";
       img.addEventListener("error", () => {
@@ -813,21 +929,50 @@ function renderGrid(books) {
     card.appendChild(titleEl);
     card.appendChild(authorEl);
 
-    card.addEventListener("click", () => toggleBookSelection(book.id, card));
+    card.addEventListener("click", () => toggleBookSelection(book));
     grid.appendChild(card);
   });
 }
 
-function toggleBookSelection(id, card) {
-  if (selectedBooks.has(id)) {
-    selectedBooks.delete(id);
-    card.classList.remove("selected");
+async function toggleBookSelection(book) {
+  if (selectedBooks.has(book.id)) {
+    selectedBooks.delete(book.id);
   } else {
-    selectedBooks.add(id);
-    card.classList.add("selected");
+    // An item with no main ebook can still have a comic as an extra file. The
+    // library list doesn't say, so look at the item itself.
+    if (!hasEbook(book)) {
+      const res = await window.api.hasSendableFile({ itemId: book.id });
+      if (!res.ok) {
+        document.getElementById("selection-label").textContent =
+          res.error ?? "This audiobook has no ebook to send";
+        return;
+      }
+    }
+    selectedBooks.set(book.id, book);
   }
+  syncSelectedCards();
   updateBottomBar();
 }
+
+// Marks the cards of selected books, in the grid and on the Home shelves.
+function syncSelectedCards() {
+  document.querySelectorAll(".book-card, .home-book-card").forEach((card) => {
+    card.classList.toggle("selected", selectedBooks.has(card.dataset.id));
+  });
+}
+
+function clearSelection() {
+  selectedBooks.clear();
+  syncSelectedCards();
+  document.getElementById("btn-clear-selection").classList.add("hidden");
+}
+
+document
+  .getElementById("btn-clear-selection")
+  .addEventListener("click", () => {
+    clearSelection();
+    updateBottomBar();
+  });
 
 function updateBottomBar() {
   const label = document.getElementById("selection-label");
@@ -843,6 +988,9 @@ function updateBottomBar() {
   }
 
   btn.disabled = count === 0 || !selectedKindle;
+  document
+    .getElementById("btn-clear-selection")
+    .classList.toggle("hidden", count === 0);
 }
 
 // ── Transfer Progress Overlay ─────────────────────────────────
@@ -858,6 +1006,7 @@ const TXFER_STEP_LABELS = {
   error: "Error",
   "dolphin-blocking": "Device busy",
   "calibre-missing": "Calibre not found",
+  cancelled: "Not sent",
 };
 
 // Icon id for each step state.
@@ -869,27 +1018,50 @@ const TXFER_STEP_ICON = {
   error: "x",
   "dolphin-blocking": "alert",
   "calibre-missing": "alert",
+  cancelled: "x",
 };
 
-function showTransferOverlay(itemIds) {
+// Statuses that end a book's row.
+const TXFER_FINAL = new Set([
+  "done",
+  "error",
+  "dolphin-blocking",
+  "calibre-missing",
+  "cancelled",
+]);
+
+// Shows "Cancel" while a send runs, then "Done", plus "Retry failed" if any
+// books failed.
+function setTransferButtons({ sending, canRetry = false }) {
+  const cancelBtn = document.getElementById("btn-transfer-cancel");
+  const retryBtn = document.getElementById("btn-transfer-retry");
+  cancelBtn.disabled = false;
+  retryBtn.disabled = false;
+  cancelBtn.classList.toggle("hidden", !sending);
+  retryBtn.classList.toggle("hidden", sending || !canRetry);
+  document
+    .getElementById("btn-transfer-close")
+    .classList.toggle("hidden", sending);
+}
+
+function showTransferOverlay(books) {
   const overlay = document.getElementById("transfer-overlay");
   const listEl = document.getElementById("transfer-book-list");
   const fill = document.getElementById("transfer-progress-fill");
   const countLabel = document.getElementById("transfer-count-label");
   const titleEl = document.getElementById("transfer-title");
-  const footer = document.getElementById("transfer-footer");
 
   txferRowMap.clear();
   listEl.innerHTML = "";
   fill.style.width = "0%";
   titleEl.textContent = "Sending to Kindle…";
-  countLabel.textContent = `0 / ${itemIds.length}`;
-  footer.classList.add("hidden");
+  countLabel.textContent = `0 / ${books.length}`;
+  setTransferButtons({ sending: true });
   overlay.classList.remove("hidden");
 
-  for (const id of itemIds) {
-    const book = allBooks.find((b) => b.id === id);
-    const title = book?.media?.metadata?.title ?? id;
+  for (const book of books) {
+    const id = book.id;
+    const title = book.media?.metadata?.title ?? id;
 
     const row = document.createElement("div");
     row.className = "txfer-row";
@@ -927,6 +1099,7 @@ function updateTransferRow(itemId, status, title, error, current, total) {
 
   if (entry) {
     const { row, iconWrap, stepEl } = entry;
+    row.dataset.status = status;
 
     // Update step label
     if (status === "calibre-missing") {
@@ -957,7 +1130,7 @@ function updateTransferRow(itemId, status, title, error, current, total) {
       status === "calibre-missing"
     ) {
       row.classList.add("txfer-error");
-    } else {
+    } else if (status !== "cancelled") {
       row.classList.add("txfer-active");
     }
 
@@ -970,10 +1143,8 @@ function updateTransferRow(itemId, status, title, error, current, total) {
   }
 
   // Update overall progress bar — count how many rows are terminal
-  const doneCount = Array.from(txferRowMap.values()).filter(
-    (e) =>
-      e.row.classList.contains("txfer-done") ||
-      e.row.classList.contains("txfer-error"),
+  const doneCount = Array.from(txferRowMap.values()).filter((e) =>
+    TXFER_FINAL.has(e.row.dataset.status),
   ).length;
 
   if (total > 0) {
@@ -982,21 +1153,25 @@ function updateTransferRow(itemId, status, title, error, current, total) {
   }
 }
 
-function finalizeTransferOverlay(succeeded, failed) {
+function finalizeTransferOverlay(succeeded, failed, cancelled) {
   const titleEl = document.getElementById("transfer-title");
-  const footer = document.getElementById("transfer-footer");
   const fill = document.getElementById("transfer-progress-fill");
-  const total = txferRowMap.size;
 
   fill.style.width = "100%";
 
   const dolphinBlocking = failed.some((r) => r.error === "dolphin-blocking");
   const calibreMissing = failed.some((r) => r.error === "calibre-missing");
   if (dolphinBlocking) {
-    titleEl.textContent = "Device busy — close Dolphin and retry";
+    titleEl.textContent = "Device busy — close other apps using the Kindle and retry";
   } else if (calibreMissing) {
     titleEl.textContent =
       "Calibre is required — see download link in book rows";
+  } else if (cancelled.length > 0) {
+    const parts = [];
+    if (succeeded.length > 0) parts.push(`${succeeded.length} sent`);
+    if (failed.length > 0) parts.push(`${failed.length} failed`);
+    parts.push(`${cancelled.length} not sent`);
+    titleEl.textContent = `Cancelled: ${parts.join(", ")}`;
   } else if (failed.length === 0) {
     titleEl.textContent = `${succeeded.length} book${succeeded.length > 1 ? "s" : ""} sent successfully`;
   } else if (succeeded.length === 0) {
@@ -1005,22 +1180,92 @@ function finalizeTransferOverlay(succeeded, failed) {
     titleEl.textContent = `${succeeded.length} sent, ${failed.length} failed`;
   }
 
-  footer.classList.remove("hidden");
+  setTransferButtons({ sending: false, canRetry: failed.length > 0 });
 }
 
 document.getElementById("btn-transfer-close").addEventListener("click", () => {
   document.getElementById("transfer-overlay").classList.add("hidden");
 });
 
-document.getElementById("btn-send").addEventListener("click", async () => {
-  if (selectedBooks.size === 0 || !selectedKindle) return;
+document.getElementById("btn-transfer-cancel").addEventListener("click", () => {
+  document.getElementById("btn-transfer-cancel").disabled = true;
 
+  // A copy that has started is allowed to finish, so no half-copied book is
+  // left on the Kindle. Every other unfinished book stops now.
+  let copying = false;
+  for (const { row, stepEl } of txferRowMap.values()) {
+    if (row.dataset.status === "copying") copying = true;
+    else if (!TXFER_FINAL.has(row.dataset.status))
+      stepEl.textContent = "Cancelling…";
+  }
+  document.getElementById("transfer-title").textContent = copying
+    ? "Cancelling after this copy finishes…"
+    : "Cancelling…";
+
+  window.api.cancelSend();
+});
+
+// The last send, for "Retry failed": the books that failed, the Kindle they
+// were going to, and the Kindle scan that runs after each send.
+let lastSend = { failedBooks: [], device: null, scan: Promise.resolve() };
+
+// The Kindle from the last send as the latest scan sees it. Its path can
+// change when it's plugged in again, so match on the name.
+function findLastSendKindle() {
+  const { device } = lastSend;
+  return detectedKindles.find(
+    (d) =>
+      !d.error &&
+      d.name === device.name &&
+      d.storageName === device.storageName,
+  );
+}
+
+document
+  .getElementById("btn-transfer-retry")
+  .addEventListener("click", async () => {
+    const retryBtn = document.getElementById("btn-transfer-retry");
+    const closeBtn = document.getElementById("btn-transfer-close");
+    const titleEl = document.getElementById("transfer-title");
+    retryBtn.disabled = true;
+    closeBtn.disabled = true;
+    titleEl.textContent = "Looking for your Kindle…";
+
+    let device = null;
+    try {
+      // A scan uses the same connection as a copy, so let it finish first.
+      await lastSend.scan;
+      device = findLastSendKindle();
+      if (!device) {
+        await refreshKindles();
+        device = findLastSendKindle();
+      }
+    } catch (_) {
+      // Treated as "not found" below.
+    }
+    retryBtn.disabled = false;
+    closeBtn.disabled = false;
+
+    if (!device) {
+      titleEl.textContent = `Connect ${lastSend.device.name}, then retry`;
+      return;
+    }
+    await sendBooks(lastSend.failedBooks, device);
+  });
+
+document.getElementById("btn-send").addEventListener("click", () => {
+  if (selectedBooks.size === 0 || !selectedKindle) return;
+  sendBooks(Array.from(selectedBooks.values()), selectedKindle);
+});
+
+// Send books to a Kindle and show the progress. Used by the Send button and
+// by "Retry failed".
+async function sendBooks(books, device) {
   const btn = document.getElementById("btn-send");
   const label = document.getElementById("selection-label");
   btn.disabled = true;
 
-  const itemIds = Array.from(selectedBooks);
-  showTransferOverlay(itemIds);
+  showTransferOverlay(books);
 
   const removeListener = window.api.onTransferProgress(
     ({ current, total, itemId, status, title, error }) => {
@@ -1037,25 +1282,38 @@ document.getElementById("btn-send").addEventListener("click", async () => {
     },
   );
 
+  let cancelledIds = new Set();
   try {
-    const results = await window.api.sendToKindle({
-      itemIds,
-      kindleDocumentsPath: selectedKindle.documentsPath,
-      device: selectedKindle,
+    const { results } = await window.api.sendToKindle({
+      itemIds: books.map((b) => b.id),
+      kindleDocumentsPath: device.documentsPath,
+      device,
     });
 
     removeListener();
 
-    const succeeded = results.results.filter((r) => r.ok);
-    const failed = results.results.filter((r) => !r.ok);
-    const dolphinBlocking = failed.some((r) => r.error === "dolphin-blocking");
+    // The last progress events can arrive after the results, so make sure
+    // every row shows how its book ended.
+    for (const { itemId, ok, title, error, message } of results) {
+      if (TXFER_FINAL.has(txferRowMap.get(itemId)?.row.dataset.status)) continue;
+      const status = ok ? "done" : error;
+      updateTransferRow(itemId, status, title, message, 0, books.length);
+    }
 
-    finalizeTransferOverlay(succeeded, failed);
+    const succeeded = results.filter((r) => r.ok);
+    const cancelled = results.filter((r) => r.error === "cancelled");
+    const failed = results.filter((r) => !r.ok && r.error !== "cancelled");
+    const dolphinBlocking = failed.some((r) => r.error === "dolphin-blocking");
+    const failedIds = new Set(failed.map((r) => r.itemId));
+    cancelledIds = new Set(cancelled.map((r) => r.itemId));
+    lastSend.failedBooks = books.filter((b) => failedIds.has(b.id));
+
+    finalizeTransferOverlay(succeeded, failed, cancelled);
 
     if (dolphinBlocking) {
-      label.innerHTML = `${iconHtml("alert")} Dolphin may be holding the device. Close any Dolphin windows showing your Kindle and try again.`;
+      label.innerHTML = `${iconHtml("alert")} Another app may be using the Kindle. Close any file manager windows showing it and try again.`;
     } else if (failed.length === 0) {
-      label.innerHTML = `${iconHtml("check")} ${succeeded.length} book${succeeded.length > 1 ? "s" : ""} sent to ${selectedKindle.name}`;
+      label.innerHTML = `${iconHtml("check")} ${succeeded.length} book${succeeded.length > 1 ? "s" : ""} sent to ${device.name}`;
     } else if (succeeded.length === 0) {
       label.innerHTML = `${iconHtml("x")} All ${failed.length} transfers failed`;
     } else {
@@ -1065,10 +1323,11 @@ document.getElementById("btn-send").addEventListener("click", async () => {
     // Optimistically mark successfully-sent books as on-Kindle and re-render
     // badges immediately — no network refresh needed.
     const succeededIds = new Set(succeeded.map((r) => r.itemId));
-    for (const book of allBooks) {
+    for (const book of books) {
       if (!succeededIds.has(book.id)) continue;
       const title = book.media?.metadata?.title;
       const asin = book.media?.metadata?.asin;
+      kindleBookStems.add(`id:${book.id}`);
       if (asin) kindleBookStems.add(`asin:${asin}`);
       if (title) kindleBookStems.add(sanitizeTitle(title));
     }
@@ -1081,19 +1340,28 @@ document.getElementById("btn-send").addEventListener("click", async () => {
   } catch (e) {
     removeListener();
     label.innerHTML = `${iconHtml("x")} Transfer failed: ${e.message}`;
-    finalizeTransferOverlay([], [{ error: e.message }]);
+    lastSend.failedBooks = books;
+    finalizeTransferOverlay([], [{ error: e.message }], []);
   }
 
-  // Clear selection regardless of outcome
-  selectedBooks.clear();
-  document
-    .querySelectorAll(".book-card.selected, .home-book-card.selected")
-    .forEach((c) => c.classList.remove("selected"));
-  btn.disabled = true;
+  // Deselect the books that were tried. Cancelled ones stay selected, so they
+  // can be sent later without finding them again.
+  for (const book of books) {
+    if (cancelledIds.has(book.id)) selectedBooks.set(book.id, book);
+    else selectedBooks.delete(book.id);
+  }
+  if (selectedBooks.size > 0) {
+    syncSelectedCards();
+    updateBottomBar();
+  } else {
+    clearSelection();
+    btn.disabled = true; // the label keeps the summary of this send
+  }
 
   // Refresh Kindle sidebar book count to reflect new files
-  refreshKindles();
-});
+  lastSend.device = device;
+  lastSend.scan = refreshKindles();
+}
 
 // ── Settings & Auth ───────────────────────────────────────────
 

@@ -53,11 +53,13 @@ contextBridge.exposeInMainWorld("api", {
   // Libraries
   getLibraries: () => ipcRenderer.invoke("get-libraries"),
   getBooks: (opts) => ipcRenderer.invoke("get-books", opts),
+  hasSendableFile: (opts) => ipcRenderer.invoke("has-sendable-file", opts),
   getPersonalized: (opts) => ipcRenderer.invoke("get-personalized", opts),
 
   // Kindle
   detectKindles: () => ipcRenderer.invoke("detect-kindles"),
   sendToKindle: (opts) => ipcRenderer.invoke("send-to-kindle", opts),
+  cancelSend: () => ipcRenderer.invoke("cancel-send"),
   listKindleBooks: (opts) => ipcRenderer.invoke("list-kindle-books", opts),
   deleteKindleBook: (opts) => ipcRenderer.invoke("delete-kindle-book", opts),
   onTransferProgress: (callback) => {

@@ -6,6 +6,7 @@ const {
   app,
   BrowserWindow,
   clipboard,
+  dialog,
   ipcMain,
   session,
   shell,
@@ -51,6 +52,7 @@ function saveAsinCache() {
   } catch (_) {}
 }
 const { absRequest, downloadFile } = require("./lib/abs-client");
+const { isCancelled, throwIfCancelled } = require("./lib/cancel");
 const {
   createAuth,
   currentToken,
@@ -98,6 +100,14 @@ const {
   copyToKindle,
   resolveEbookConvert,
 } = require("./lib/kindle-transfer");
+const { createCloseGuard } = require("./lib/close-guard");
+const { createKindleNames } = require("./lib/kindle-names");
+
+// Keeps two different books with the same title apart on the Kindle.
+const kindleNames = createKindleNames({
+  recordPath: path.join(app.getPath("userData"), "kindle-sent-files.json"),
+  cachedAsin: (filename) => asinCache[filename] ?? null,
+});
 const {
   classifySpecialFormat,
   pickComicEbookFile,
@@ -181,6 +191,29 @@ function createWindow() {
     }
     return { action: "deny" };
   });
+  win.on(
+    "close",
+    createCloseGuard({
+      isBusy: () => sendsInFlight > 0,
+      confirmClose: async () => {
+        const { response } = await dialog.showMessageBox(win, {
+          type: "warning",
+          title: "ABS2Kindle",
+          message: "Books are still being sent to your Kindle",
+          detail:
+            "If you close ABS2Kindle now, the remaining books won't be sent, and the current one may be left incomplete on the Kindle.",
+          buttons: ["Keep Sending", "Close Anyway"],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        });
+        return response === 1;
+      },
+      close: () => {
+        if (!win.isDestroyed()) win.close();
+      },
+    }),
+  );
   // Errors in the window. The source address is left out: for a cover image
   // it holds the server address and the token.
   win.webContents.on("console-message", ({ level, message }) => {
@@ -600,6 +633,20 @@ ipcMain.handle("get-books", async (_, { libraryId }) => {
   }
 });
 
+// The library list only shows an item's main ebook. This looks at the whole
+// item, so a comic kept as an extra file still counts.
+ipcMain.handle("has-sendable-file", async (_, { itemId }) => {
+  const { serverUrl } = settingsStore;
+  try {
+    const item = await auth.withToken((token) =>
+      absRequest(serverUrl, token, `items/${itemId}`),
+    );
+    return { ok: !!(item?.media?.ebookFile || pickComicEbookFile(item)) };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
 // ── IPC: Personalized Home Shelves ────────────────────────────
 // Returns the same shelves ABS shows on its Home page, scoped to the
 // authenticated user (continue-series, recently-added, recent-series,
@@ -654,7 +701,8 @@ async function detectKindles() {
 }
 
 // ── IPC: Transfer ─────────────────────────────────────────────
-// Books currently being sent; an update restart waits until this is 0.
+// Books currently being sent; an update restart waits until this is 0, and
+// closing the window asks first.
 let sendsInFlight = 0;
 const trackSend =
   (handler) =>
@@ -667,9 +715,17 @@ const trackSend =
     }
   };
 
+// Cancels the running send. Books that haven't reached the copy step stop at
+// once. A copy that has started always finishes: neither KDE nor Windows can
+// stop one cleanly, and stopping it would leave half a book on the Kindle.
+let sendCancel = new AbortController();
+ipcMain.handle("cancel-send", () => sendCancel.abort());
+
 ipcMain.handle(
   "send-to-kindle",
   trackSend(async (event, { itemIds, kindleDocumentsPath, device }) => {
+    sendCancel = new AbortController();
+    const { signal } = sendCancel;
     const { serverUrl } = settingsStore;
     const total = itemIds.length;
     const results = [];
@@ -678,9 +734,11 @@ ipcMain.handle(
     // operation at a time; even for GVFS devices this is the safest approach
     // and copy is by far the fastest step so the serial bottleneck is minimal.
     let copyQueue = Promise.resolve();
+    // Each caller sees its own copy fail; the queue itself always carries on.
     const serialCopy = (fn) => {
-      copyQueue = copyQueue.then(fn);
-      return copyQueue;
+      const copy = copyQueue.then(fn);
+      copyQueue = copy.catch(() => {});
+      return copy;
     };
 
     // Shared abort flag — set on dolphin-blocking so pending copies are skipped.
@@ -711,11 +769,14 @@ ipcMain.handle(
       };
 
       try {
+        throwIfCancelled(signal);
+
         // ── Step 1: fetch metadata ────────────────────────────
         progress("downloading");
         const item = await auth.withToken((token) =>
           absRequest(serverUrl, token, `items/${itemId}`),
         );
+        throwIfCancelled(signal);
         const meta = item?.media?.metadata ?? {};
         const title = meta.title ?? itemId;
         const asin = meta.asin ?? null;
@@ -727,7 +788,6 @@ ipcMain.handle(
         // What someone reads is private; keep it out of the log.
         log.hide(title, "title");
         log.hide(author, "author");
-        const safeTitle = title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 80);
 
         // ── Step 2: download ebook to tmp ─────────────────────
         // Use itemId in filename to avoid collisions on concurrent downloads
@@ -742,7 +802,7 @@ ipcMain.handle(
             ? `${serverUrl}/api/items/${itemId}/ebook/${encodeURIComponent(comicFile.ino)}`
             : `${serverUrl}/api/items/${itemId}/ebook`;
         await auth.withToken((token) =>
-          downloadFile(ebookUrl, token, epubPath),
+          downloadFile(ebookUrl, token, epubPath, { signal }),
         );
 
         // ABS may serve MOBI/AZW3 instead of EPUB — detect from magic bytes
@@ -782,6 +842,7 @@ ipcMain.handle(
             ebookConvert: resolveEbookConvert(),
             settings: settingsStore,
             meta: { title, author },
+            signal,
           });
           fs.unlinkSync(epubPath);
           epubPath = null;
@@ -819,7 +880,7 @@ ipcMain.handle(
           // ── Step 3: convert to AZW3 ──────────────────────────
           progress("converting", { title });
           azw3Path = path.join(tmpDir, `abs2k_${itemId}.azw3`);
-          await convertEpubToAzw3(epubPath, azw3Path);
+          await convertEpubToAzw3(epubPath, azw3Path, { signal });
           fs.unlinkSync(epubPath);
           epubPath = null;
 
@@ -836,15 +897,41 @@ ipcMain.handle(
         // ── Step 5: copy AZW3 to Kindle (serialised) ─────────
         // Enqueue into the serial copy gate so only one MTP write runs at a time.
         await serialCopy(async () => {
+          // The last chance to cancel: from here on the copy runs to the end.
+          throwIfCancelled(signal);
           if (abortCopies) {
             // A previous copy was dolphin-blocked; skip remaining copies.
-            throw new Error("Transfer aborted due to device busy");
+            throw new Error("Not sent, because the device was busy");
           }
           progress("copying", { title });
+          // Chosen here, inside the queue, so it sees the copies before it.
+          const filename = kindleNames.choose({
+            device,
+            documentsPath: kindleDocumentsPath,
+            title,
+            author,
+            ext: outExt,
+            itemId,
+            asin,
+          });
           const destPath = kindleDocumentsPath
-            ? path.join(kindleDocumentsPath, `${safeTitle}.${outExt}`)
-            : `${safeTitle}.${outExt}`;
-          await copyToKindle(azw3Path, destPath, device);
+            ? path.join(kindleDocumentsPath, filename)
+            : filename;
+          try {
+            await copyToKindle(azw3Path, destPath, device);
+          } catch (e) {
+            // Set here, not in the outer catch, so it's in place before the
+            // next queued copy starts.
+            if (e.message === DOLPHIN_BLOCKING_ERROR) abortCopies = true;
+            throw e;
+          }
+          kindleNames.noteSent({
+            device,
+            documentsPath: kindleDocumentsPath,
+            filename,
+            itemId,
+            asin: asinWritten,
+          });
           // Cache ASIN for Windows MTP (no direct file read possible later)
           if (device && device.isMtpWindows && asinWritten) {
             asinCache[path.basename(destPath)] = asinWritten;
@@ -875,7 +962,12 @@ ipcMain.handle(
 
         const isDolphinBlocking = e.message === DOLPHIN_BLOCKING_ERROR;
         const isCalibreMissing = e.message === CALIBRE_NOT_FOUND_ERROR;
-        if (isDolphinBlocking) abortCopies = true;
+
+        if (isCancelled(e)) {
+          progress("cancelled");
+          results.push({ itemId, ok: false, error: "cancelled" });
+          return;
+        }
 
         const progressStatus = isDolphinBlocking
           ? "dolphin-blocking"
@@ -883,7 +975,7 @@ ipcMain.handle(
             ? "calibre-missing"
             : "error";
         const progressError = isDolphinBlocking
-          ? "Dolphin may be holding the device. Close any Dolphin windows showing your Kindle and try again."
+          ? "Another app may be using the Kindle. Close any file manager windows showing it and try again."
           : isCalibreMissing
             ? "Calibre is required for conversion. Download it at https://calibre-ebook.com/download"
             : e.message;
@@ -894,6 +986,7 @@ ipcMain.handle(
           itemId,
           ok: false,
           error: progressStatus,
+          message: progressError,
         });
       }
     };
@@ -1097,7 +1190,7 @@ ipcMain.handle("list-kindle-books", async (event, { device }) => {
               );
             }
 
-            resolve({ ok: true, files });
+            resolve({ ok: true, files: kindleNames.noteListing(device, files) });
           },
         );
       });
@@ -1118,14 +1211,14 @@ ipcMain.handle("list-kindle-books", async (event, { device }) => {
       for (const filename of filenames) {
         files.push(await annotateViaKio(filename, device.kioDocumentsUri));
       }
-      return { ok: true, files };
+      return { ok: true, files: kindleNames.noteListing(device, files) };
     } else {
       // Direct filesystem access (GVFS / USB) — read ASIN from each AZW3/MOBI.
       const files = fs
         .readdirSync(device.documentsPath)
         .filter((f) => BOOK_EXTS.some((ext) => f.toLowerCase().endsWith(ext)))
         .map((filename) => annotate(filename, device.documentsPath));
-      return { ok: true, files };
+      return { ok: true, files: kindleNames.noteListing(device, files) };
     }
   } catch (e) {
     return { ok: false, error: e.message };
@@ -1178,6 +1271,7 @@ ipcMain.handle("delete-kindle-book", async (_, { device, filename }) => {
               delete asinCache[filename];
               saveAsinCache();
             }
+            kindleNames.noteDeleted(device, filename);
             resolve({ ok: true });
           },
         );
@@ -1194,6 +1288,7 @@ ipcMain.handle("delete-kindle-book", async (_, { device, filename }) => {
       const filePath = path.join(device.documentsPath, filename);
       fs.unlinkSync(filePath);
     }
+    kindleNames.noteDeleted(device, filename);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.message };
