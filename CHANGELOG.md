@@ -16,6 +16,8 @@ Versions correspond to git tags.
 - **Cancel** button while books are being sent. Books that haven't been copied yet stop straight away and stay selected. A book that is already copying finishes first, so you never end up with half a book on your Kindle
 - **Retry failed** button when a send ends with errors, so you can try just those books again
 - ABS2Kindle asks before it closes while books are still being sent, so you don't end up with a half-copied book by accident
+- New Help tab in Settings. **Copy Diagnostics** copies your app and system versions, a few settings and the recent log, ready to paste into a problem report. Your server address, API key, sign-in tokens and book titles are left out
+- ABS2Kindle now keeps a small log of what it does, so problems can be traced after they happen. It never grows past about 1 MB, and **Open Log Folder** on the Help tab shows you where it is
 
 ### Changed
 - Audiobooks with no ebook are now hidden, because they can't be sent. Comics and PDFs still show

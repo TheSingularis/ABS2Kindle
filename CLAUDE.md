@@ -45,9 +45,12 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/legacy-install.js` | `removeOldWindowsInstall()`: Velopack's after-install hook runs the old NSIS uninstaller, so the new installer replaces an old install |
 | `src/lib/kindle-names.js` | `createKindleNames()`: the file name for each book, and the record of which item each file came from |
 | `src/lib/close-guard.js` | `createCloseGuard()`: asks before the window closes during a send |
+| `src/lib/log.js` | The log file (`logs/abs2kindle.log` in userData, plus one `.old`, 512 KB each). `startLog()` copies `console.*` into it; `logIpcFailures()` logs every IPC result with an `error`, never the arguments |
+| `src/lib/redact.js` | `createRedactor()`: removes secrets, addresses, user names, devices and book titles before a line is written |
+| `src/lib/diagnostics.js` | `buildDiagnostics()`: the text behind Copy Diagnostics |
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
-| `test/` | `cancel.test.js`, `comic.test.js`, `auth.test.js`, `updater.test.js`, `legacy-install.test.js`, `close-guard.test.js`, `copy-queue.test.js`, `kindle-names.test.js` (compares names with `main`) and `windows-copy.test.js` (runs the copy script in PowerShell, skipped without it) (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `test/` | `cancel.test.js`, `comic.test.js`, `auth.test.js`, `updater.test.js`, `legacy-install.test.js`, `log.test.js`, `close-guard.test.js`, `copy-queue.test.js`, `kindle-names.test.js` (compares names with `main`) and `windows-copy.test.js` (runs the copy script in PowerShell, skipped without it) (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/release-notes.js` | Release body for a tag: its CHANGELOG block plus install notes. `release.yml` uses it and names the release `ABS2Kindle vX.Y.Z (Patch release)` |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
@@ -95,6 +98,14 @@ Progress goes to the renderer as `transfer-progress` events `{ current, total, i
 
 `cancel-send` aborts the running send's `AbortSignal`. Downloads and converters stop at once and their temp files are deleted. A copy that has started is never interrupted, because kmtpd and Windows can't stop one without leaving a partial file on the Kindle. Cancelled books return `{ ok: false, error: "cancelled" }`. **Retry failed** sends the failed books again through the same `sendBooks()` in the renderer.
 
+## Log and diagnostics
+
+Users paste the log and Copy Diagnostics into public issues, so nothing private may reach either.
+
+- To log something in the main process, use `console.log` / `warn` / `error`. Don't log IPC arguments, tokens or cookies.
+- Secrets in `settingsStore` are found by key name (`key`, `token`, `secret`, `password`). A new private setting with another name needs a line in `redact()` and a case in `test/log.test.js`.
+- Pass a new kind of private value (a title, a name) to `log.hide(value, label)` before anything can log it.
+
 ## Updates
 
 Releases ship two kinds of package:
@@ -133,7 +144,7 @@ Releases ship two kinds of package:
 - `contextIsolation: true`, `nodeIntegration: false`; the renderer only reaches Node through `window.api`.
 - Frameless window: `#titlebar` holds the wordmark and the minimise / maximise / close buttons.
 - Views: Home (ABS personalised shelves), Library (grid with search, sort, filter), Kindle (books on a device), Settings. `showView(name)` switches them.
-- Settings has tabs (`.settings-tab` / `#settings-panel-<name>`: `server`, `comics`, `updates`); `showSettingsTab(name)` switches them. A new setting goes in the panel it belongs to, or a new tab. The auth pill slider measures its buttons, so it is repositioned whenever the Server tab is shown.
+- Settings has tabs (`.settings-tab` / `#settings-panel-<name>`: `server`, `comics`, `updates`, `help`); `showSettingsTab(name)` switches them. A new setting goes in the panel it belongs to, or a new tab. The auth pill slider measures its buttons, so it is repositioned whenever the Server tab is shown.
 - `selectedBooks` (item id → item) is shared by Home and the library grid and survives re-renders, view changes and library changes. Change it through `toggleBookSelection()` / `clearSelection()`; never clear it when drawing.
 - `hasEbook(item)` reads `media.ebookFormat`, which ABS leaves out of list responses when an item has no main ebook. Items without one only show under the "No ebook" filter.
 - `confirmDialog({ title, body, confirmLabel })` asks before something that can't be undone. Cancel has the focus.
