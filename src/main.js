@@ -574,6 +574,20 @@ ipcMain.handle("get-books", async (_, { libraryId }) => {
   }
 });
 
+// The library list only shows an item's main ebook. This looks at the whole
+// item, so a comic kept as an extra file still counts.
+ipcMain.handle("has-sendable-file", async (_, { itemId }) => {
+  const { serverUrl } = settingsStore;
+  try {
+    const item = await auth.withToken((token) =>
+      absRequest(serverUrl, token, `items/${itemId}`),
+    );
+    return { ok: !!(item?.media?.ebookFile || pickComicEbookFile(item)) };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
 // ── IPC: Personalized Home Shelves ────────────────────────────
 // Returns the same shelves ABS shows on its Home page, scoped to the
 // authenticated user (continue-series, recently-added, recent-series,

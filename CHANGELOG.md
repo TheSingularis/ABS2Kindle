@@ -9,6 +9,20 @@ Versions correspond to git tags.
 
 ## [Unreleased]
 
+### Added
+- Library picker: if your server has more than one book library, choose which one to show from the sidebar. The app remembers your choice
+- **Clear** button beside the number of selected books
+- **No ebook** filter, to see the audiobooks that have nothing to send to a Kindle
+
+### Changed
+- Audiobooks with no ebook are now hidden, because they can't be sent. Comics and PDFs still show
+- Book covers load as you scroll to them, so large libraries open with far less loading
+- Search waits until you stop typing before it updates the results
+
+### Fixed
+- Removing a book from your Kindle now asks first, and warns you when the file may be your only copy
+- Your selected books stay selected when you search, sort, filter, change view or refresh your Kindle
+
 ---
 
 ## [v0.2.5] — 2026-12-18
