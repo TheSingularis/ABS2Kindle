@@ -316,7 +316,7 @@ vpk pack --packId ABS2Kindle --packVersion 1.0.0 --packDir dist\win-unpacked --m
 
 To test an update without publishing it, pack two versions into the same `releases` folder, install or run the older one, and start it with `ABS2KINDLE_UPDATE_SOURCE` set to that folder. Updates are turned off when you run ABS2Kindle from source.
 
-`npm start` runs Electron from `/run/current-system/sw/bin/electron`, which only exists on NixOS. Elsewhere, use `npm run start:windows` (it runs `electron .` from `node_modules`).
+`npm start` runs Electron from `/run/current-system/sw/bin/electron`, which only exists on NixOS. Elsewhere, use `npm run start:windows` (it runs `electron .` from `node_modules`). The first run downloads Electron.
 
 The app is plain HTML, CSS and JavaScript on Electron, with no frontend framework. `src/main.js` is the main process, `src/lib/` holds the Audiobookshelf client, Kindle detection, transfer and comic code, and `src/renderer/` is the interface.
 

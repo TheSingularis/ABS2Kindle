@@ -25,7 +25,9 @@ npm run build:linux    # AppImage, deb, rpm, pacman into dist/
 npm run build:win      # NSIS installer (local builds only; releases ship the Velopack Setup.exe)
 ```
 
-On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
+On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`. Electron 42 and later downloads itself on the first run, not during `npm install`. On NixOS, `npm start` uses the system's Electron version, not the one in `package.json`.
+
+Before moving to Electron 46, replace the synchronous `safeStorage` calls with the `…Async` ones: 46 removes them. Existing encrypted data stays readable.
 
 `npm test` runs unit tests plus an end-to-end regression test that loads the real `send-to-kindle` handler with Electron, ABS and the Kindle copy mocked. The regression test needs Calibre's `ebook-convert` on `PATH` (skipped without it) and compares this branch against `main` via `git archive`; set `ABS2K_BASELINE_REF` to compare against another ref. The CB7 case also needs `7z`. `.github/workflows/test.yml` runs `npm test` with Calibre and `7z` on every pull request and on pushes to `main`, comparing against the commit the change is based on (`HEAD^1`). Run it locally before a PR too.
 
