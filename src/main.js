@@ -947,6 +947,7 @@ ipcMain.handle(
           itemId,
           ok: false,
           error: progressStatus,
+          message: progressError,
         });
       }
     };

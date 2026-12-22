@@ -1292,6 +1292,14 @@ async function sendBooks(books, device) {
 
     removeListener();
 
+    // The last progress events can arrive after the results, so make sure
+    // every row shows how its book ended.
+    for (const { itemId, ok, title, error, message } of results) {
+      if (TXFER_FINAL.has(txferRowMap.get(itemId)?.row.dataset.status)) continue;
+      const status = ok ? "done" : error;
+      updateTransferRow(itemId, status, title, message, 0, books.length);
+    }
+
     const succeeded = results.filter((r) => r.ok);
     const cancelled = results.filter((r) => r.error === "cancelled");
     const failed = results.filter((r) => !r.ok && r.error !== "cancelled");
