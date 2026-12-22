@@ -143,6 +143,21 @@ function renderKindleSidebar() {
     return;
   }
 
+  // The scan itself failed, so there may be a Kindle we can't see
+  const failedEntry = detectedKindles.find((d) => d.error === "scan-failed");
+  if (failedEntry) {
+    list.innerHTML = `
+      <div class="no-device device-busy">
+        ${iconHtml("alert")} <strong>Couldn't check for a Kindle</strong><br>
+        <span class="device-busy-hint"></span>
+      </div>`;
+    list.querySelector(".device-busy-hint").textContent =
+      `${failedEntry.detail} Unplug the Kindle, plug it back in, then refresh.`;
+    selectedKindle = null;
+    updateBottomBar();
+    return;
+  }
+
   list.innerHTML = "";
   detectedKindles.forEach((device, i) => {
     const el = document.createElement("div");
