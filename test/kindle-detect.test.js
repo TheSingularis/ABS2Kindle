@@ -343,6 +343,7 @@ test("Windows: the scan finds the right devices", { skip: PWSH ? false : "PowerS
     ],
   );
   assert.match(stdout, /"kind":"error"/);
+  assert.doesNotMatch(stdout, /Broken/); // errors are logged, so no names
 });
 
 // ── Linux menu entry ─────────────────────────────────────────

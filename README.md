@@ -163,7 +163,7 @@ Click your Kindle in the sidebar to see what's on it. Books sent from ABS2Kindle
 
 ## Settings
 
-Settings has three tabs: **Server** (address and sign-in), **Comics** and **Updates**.
+Settings has four tabs: **Server** (address and sign-in), **Comics**, **Updates** and **Help**.
 
 | Setting | What it does |
 |---|---|
@@ -180,6 +180,8 @@ Settings has three tabs: **Server** (address and sign-in), **Comics** and **Upda
 | **Check for updates automatically** | Looks for a new version at start-up and twice a day. Turn it off to check only when you click **Check for Updates** |
 | **Check for Updates** | Looks for a new version now. On Windows and the AppImage it downloads it too |
 | **Restart to Update** | Shows when an update has downloaded. Restarts ABS2Kindle on the new version. It waits if books are still being sent |
+| **Copy Diagnostics** | Copies details for a problem report. See [Reporting a problem](#reporting-a-problem) |
+| **Open Log Folder** | Opens the folder that holds ABS2Kindle's log |
 
 ![The Comics tab of Settings](docs/images/settings-comics.png)
 
@@ -233,6 +235,18 @@ KCC usually fails because `kindlegen` is missing. In **Automatic** mode the comi
 
 **Windows: the app won't start after a crash**
 Only one copy of ABS2Kindle can run at a time. End any leftover ABS2Kindle or `electron.exe` process in Task Manager, then start it again.
+
+### Reporting a problem
+
+1. Do the thing that fails again, so that it is in the log.
+2. Open **Settings**, then the **Help** tab.
+3. Click **Copy Diagnostics**.
+4. [Open an issue on GitHub](https://github.com/TheSingularis/ABS2Kindle/issues/new) and say what you did and what happened.
+5. Paste the diagnostics into the issue, and read them through before you submit it.
+
+The diagnostics hold your ABS2Kindle, system and Calibre versions, a few settings and the end of the log. ABS2Kindle removes your server address, API key, sign-in tokens, user name, Kindle name and serial number, and book titles from the log before it saves it. This works by recognising them, so a quick look before you post is still worthwhile.
+
+The log is in the `logs` folder inside ABS2Kindle's data folder. It is kept in two files of up to 512 KB each, and the oldest lines are dropped.
 
 ### How ABS2Kindle finds your Kindle
 

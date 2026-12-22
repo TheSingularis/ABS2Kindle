@@ -293,11 +293,12 @@ const WINDOWS_SCAN_SCRIPT = `
         @{ kind = 'mtp'; name = $name; storage = $c.storage; books = $books } | ConvertTo-Json -Compress
       }
     } catch {
-      $message = "$($name): $($_.Exception.Message)"
+      # No device name here: these messages reach the log file.
+      $message = $_.Exception.Message
       if ($isNamed -or $isAmazon) {
         @{ kind = 'error'; message = $message } | ConvertTo-Json -Compress
       } else {
-        [Console]::Error.WriteLine($message)
+        [Console]::Error.WriteLine("USB device: $message")
       }
     }
   }
