@@ -27,7 +27,7 @@ npm run build:win      # NSIS installer (local builds only; releases ship the Ve
 
 On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 
-`npm test` runs unit tests plus an end-to-end regression test that loads the real `send-to-kindle` handler with Electron, ABS and the Kindle copy mocked. The regression test needs Calibre's `ebook-convert` on `PATH` (skipped without it) and compares this branch against `main` via `git archive`; set `ABS2K_BASELINE_REF` to compare against another ref. The CB7 case also needs `7z`. CI does not run tests, so run them locally before a PR.
+`npm test` runs unit tests plus an end-to-end regression test that loads the real `send-to-kindle` handler with Electron, ABS and the Kindle copy mocked. The regression test needs Calibre's `ebook-convert` on `PATH` (skipped without it) and compares this branch against `main` via `git archive`; set `ABS2K_BASELINE_REF` to compare against another ref. The CB7 case also needs `7z`. `.github/workflows/test.yml` runs `npm test` with Calibre and `7z` on every pull request and on pushes to `main`, comparing against the commit the change is based on (`HEAD^1`). Run it locally before a PR too.
 
 ## Layout
 
