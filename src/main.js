@@ -20,6 +20,7 @@ const execFile = require("child_process").execFile;
 
 const { settingsStore, loadSettings, saveSettings } = require("./lib/settings");
 const log = require("./lib/log");
+const { setWindowIcons } = require("./lib/window-icon");
 const {
   buildDiagnostics,
   describeKindles,
@@ -1307,6 +1308,7 @@ ipcMain.on("window-close", () => BrowserWindow.getFocusedWindow()?.close());
 // ── App bootstrap ─────────────────────────────────────────────
 app.setName("ABS2Kindle");
 app.commandLine.appendSwitch("disable-gpu-vsync");
+setWindowIcons(app);
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
