@@ -69,6 +69,7 @@ Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS
 - `comicConverter` (`auto` | `calibre` | `kcc`), `kccPath`, `kccProfile` (a key of `KCC_PROFILES`), `comicManga`, `comicColor`
 - `autoCheckUpdates` (missing means on)
 - `trustedCertificates`: `{ "host:port": "<SHA-256 fingerprint>" }`
+- `libraryId`: the book library picked in the sidebar (missing or gone from the server means the first one with ebooks; `get-libraries` sets `hasEbooks` on each)
 
 `apiKey`, `accessToken` and `refreshToken` are plain text in `settingsStore` but encrypted together with `safeStorage` on disk, under `secrets`. Plain ones from older versions are encrypted at start-up. Where Linux has no keyring (`basic_text`), they stay plain in the file, which always has mode 0600. If the keyring won't decrypt them, `secrets` is kept as it is until the user signs in again (`signInLocked` in `get-settings`). The file is written to a temporary name and renamed.
 
@@ -158,6 +159,10 @@ Releases ship two kinds of package:
 - Frameless window: `#titlebar` holds the wordmark and the minimise / maximise / close buttons.
 - Views: Home (ABS personalised shelves), Library (grid with search, sort, filter), Kindle (books on a device), Settings. `showView(name)` switches them.
 - Settings has tabs (`.settings-tab` / `#settings-panel-<name>`: `server`, `comics`, `updates`, `help`); `showSettingsTab(name)` switches them. A new setting goes in the panel it belongs to, or a new tab. The auth pill slider measures its buttons, so it is repositioned whenever the Server tab is shown.
+- `selectedBooks` (item id → item) is shared by Home and the library grid and survives re-renders, view changes and library changes. Change it through `toggleBookSelection()` / `clearSelection()`; never clear it when drawing.
+- `hasEbook(item)` reads `media.ebookFormat`, which ABS leaves out of list responses when an item has no main ebook. Items without one only show under the "No ebook" filter.
+- `confirmDialog({ title, body, confirmLabel })` asks before something that can't be undone. Cancel has the focus.
+- Set `img.loading = "lazy"` before `img.src` on covers.
 - `applyFilters()` is the one way to re-render the library grid; call it rather than firing synthetic `input` events.
 - External links open in the system browser through `setWindowOpenHandler`.
 - Single-instance lock: a second launch passes its command line to the running app, which comes to the front, and quits. On Windows, kill leftover `electron.exe` processes before relaunching during development.
