@@ -261,7 +261,7 @@ async function loadKindleBooks(device) {
   }
 
   // Build lookups for matching Kindle files back to ABS library items.
-  // Priority: ASIN (definitive) → sanitized title stem (fallback).
+  // Priority: ASIN → item id (files this app sent) → sanitized title stem.
   const bookByAsin = new Map();
   const bookByTitle = new Map();
   for (const book of knownBooks.values()) {
@@ -278,7 +278,8 @@ async function loadKindleBooks(device) {
   // badges appear immediately without requiring a manual refresh.
   // Track both ASIN and title-stem so renderGrid can match either way.
   kindleBookStems.clear();
-  for (const { filename, asin } of result.files) {
+  for (const { filename, asin, itemId } of result.files) {
+    if (itemId) kindleBookStems.add(`id:${itemId}`);
     if (asin) {
       // Store the ASIN directly so renderGrid can look it up
       kindleBookStems.add(`asin:${asin}`);
@@ -290,11 +291,13 @@ async function loadKindleBooks(device) {
 
   listEl.innerHTML = "";
   const rowMap = new Map(); // filename → row element, for live ASIN updates
-  result.files.forEach(({ filename, asin }) => {
+  result.files.forEach(({ filename, asin, itemId }) => {
     const stem = stemFromFilename(filename);
-    // ASIN match is definitive; fall back to sanitized title stem
     const matchedBook =
-      (asin && bookByAsin.get(asin)) ?? bookByTitle.get(stem) ?? null;
+      (asin && bookByAsin.get(asin)) ||
+      (itemId && knownBooks.get(itemId)) ||
+      bookByTitle.get(stem) ||
+      null;
     const hasCover = matchedBook && matchedBook.media?.coverPath;
     const displayTitle = matchedBook?.media?.metadata?.title ?? stem;
     const displayAuthor = matchedBook?.media?.metadata?.authorName ?? "";
@@ -639,6 +642,7 @@ function buildHomeBookCard(item) {
   const asinKey = asin ? `asin:${asin}` : null;
   const isOnKindle =
     (asinKey !== null && kindleBookStems.has(asinKey)) ||
+    kindleBookStems.has(`id:${item.id}`) ||
     kindleBookStems.has(sanitizeTitle(title));
 
   const coverEl = document.createElement("div");
@@ -869,6 +873,7 @@ function renderGrid(books) {
     const asinKey = meta.asin ? `asin:${meta.asin}` : null;
     const isOnKindle =
       (asinKey !== null && kindleBookStems.has(asinKey)) ||
+      kindleBookStems.has(`id:${book.id}`) ||
       kindleBookStems.has(sanitizeTitle(title));
 
     // Cover element — use <img> with SVG icon fallback, or just the icon
@@ -1157,7 +1162,7 @@ function finalizeTransferOverlay(succeeded, failed, cancelled) {
   const dolphinBlocking = failed.some((r) => r.error === "dolphin-blocking");
   const calibreMissing = failed.some((r) => r.error === "calibre-missing");
   if (dolphinBlocking) {
-    titleEl.textContent = "Device busy — close Dolphin and retry";
+    titleEl.textContent = "Device busy — close other apps using the Kindle and retry";
   } else if (calibreMissing) {
     titleEl.textContent =
       "Calibre is required — see download link in book rows";
@@ -1298,7 +1303,7 @@ async function sendBooks(books, device) {
     finalizeTransferOverlay(succeeded, failed, cancelled);
 
     if (dolphinBlocking) {
-      label.innerHTML = `${iconHtml("alert")} Dolphin may be holding the device. Close any Dolphin windows showing your Kindle and try again.`;
+      label.innerHTML = `${iconHtml("alert")} Another app may be using the Kindle. Close any file manager windows showing it and try again.`;
     } else if (failed.length === 0) {
       label.innerHTML = `${iconHtml("check")} ${succeeded.length} book${succeeded.length > 1 ? "s" : ""} sent to ${device.name}`;
     } else if (succeeded.length === 0) {
@@ -1314,6 +1319,7 @@ async function sendBooks(books, device) {
       if (!succeededIds.has(book.id)) continue;
       const title = book.media?.metadata?.title;
       const asin = book.media?.metadata?.asin;
+      kindleBookStems.add(`id:${book.id}`);
       if (asin) kindleBookStems.add(`asin:${asin}`);
       if (title) kindleBookStems.add(sanitizeTitle(title));
     }
@@ -1330,16 +1336,18 @@ async function sendBooks(books, device) {
     finalizeTransferOverlay([], [{ error: e.message }], []);
   }
 
-  // Clear the selection, but keep cancelled books selected so the person can
-  // send them later without finding them again.
-  clearSelection();
-  btn.disabled = true;
-  if (cancelledIds.size > 0) {
-    for (const book of books) {
-      if (cancelledIds.has(book.id)) selectedBooks.set(book.id, book);
-    }
+  // Deselect the books that were tried. Cancelled ones stay selected, so they
+  // can be sent later without finding them again.
+  for (const book of books) {
+    if (cancelledIds.has(book.id)) selectedBooks.set(book.id, book);
+    else selectedBooks.delete(book.id);
+  }
+  if (selectedBooks.size > 0) {
     syncSelectedCards();
     updateBottomBar();
+  } else {
+    clearSelection();
+    btn.disabled = true; // the label keeps the summary of this send
   }
 
   // Refresh Kindle sidebar book count to reflect new files

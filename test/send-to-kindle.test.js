@@ -42,7 +42,9 @@ function extractBaseline() {
 const ASIN = "B08BKGYQXW";
 const URL_PRIMARY = (id) => `http://abs.test/api/items/${id}/ebook`;
 
-function bookItem({ id, ext = ".epub", asin = ASIN, title = "Regression Test Book", extraFiles = [] }) {
+// Each item gets its own title: different items sharing one would have the
+// author added to the file name (kindle-names.test.js covers that).
+function bookItem({ id, ext = ".epub", asin = ASIN, title = `Regression Test Book ${id}`, extraFiles = [] }) {
   const primary = { ino: "100", metadata: { ext, filename: `book${ext}` }, ebookFormat: ext.slice(1) };
   return {
     id,

@@ -313,7 +313,9 @@ async function convertComicWithCalibre(ebookConvert, inPath, outPath, opts, sign
     const detail = (err.stderr || "").trim().split("\n").slice(-3).join(" ");
     throw new Error(`Calibre comic conversion failed${detail ? `: ${detail}` : ""}`);
   } finally {
-    // Page workers can take a moment to stop. A leftover folder isn't an error.
+    // After a cancel, Calibre's page workers finish the page they are on and
+    // write it here, so wait for them. A leftover folder isn't an error.
+    if (signal?.aborted) await new Promise((r) => setTimeout(r, 1000));
     await fs.promises
       .rm(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
       .catch(() => {});

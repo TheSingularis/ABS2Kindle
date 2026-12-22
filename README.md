@@ -35,7 +35,7 @@ ABS2Kindle is a desktop app for Linux and Windows. Pick books from your Audioboo
 ## Features
 
 - **Browse your library.** A Home view with your ABS shelves (Continue Series, Recently Added, Discover, Read Again) and an All Books grid with search, sort and filters.
-- **Send in one click.** Select any number of books, across searches and libraries, and send them together. Up to three are prepared at once, with live progress for each.
+- **Send in one click.** Select any number of books, across searches and libraries, and send them together. Up to three are prepared at once, with live progress for each. Cancel at any time, or retry only the books that failed.
 - **Covers on your Kindle.** Each book's ASIN (the ID that lets your Kindle match the book to Amazon's catalogue) is written into the file, so the Kindle shows the real cover.
 - **Comics.** CBZ, CBR and CB7 files are converted too, with Calibre or, if it's installed, [Kindle Comic Converter](https://github.com/ciromattia/kcc) (KCC).
 - **PDFs** are sent as they are.
@@ -129,6 +129,9 @@ Go to **All Books** or **Home**, click the books you want (they get an amber out
 
 Each book shows its progress: downloading, converting, copying, done. When everything's finished, click **Done**. The books are now in your Kindle's library and get an **On Kindle** badge in ABS2Kindle.
 
+- **Cancel** stops the send. Books that haven't been copied yet stop straight away and stay selected, so you can send them later. If a book is being copied, that copy finishes first, so your Kindle never ends up with half a book.
+- **Retry failed** appears when some books couldn't be sent. Fix the problem, for example by plugging your Kindle back in, and click it to try only those books again.
+
 ## Using ABS2Kindle
 
 ### Home
@@ -199,7 +202,7 @@ For each book, ABS2Kindle:
    - **Comics** become AZW3 with one page per screen, or MOBI if KCC is used
    - **PDFs** aren't converted
 3. **Adds the ASIN** from Audiobookshelf to the AZW3, so the Kindle can look up the cover. Calibre normally writes a random ID there. Skipped if the book has no ASIN, and for KCC files, which must not be modified.
-4. **Copies** the file to the Kindle's `documents` folder, named after the book's title.
+4. **Copies** the file to the Kindle's `documents` folder, named after the book's title. If a different book already has that name, the author is added, for example `Selected Poems - Robert Frost.azw3`. Sending a book again replaces its own file.
 
 Up to three books download and convert at the same time. Copies to the Kindle happen one at a time, because a Kindle only handles one USB transfer at once.
 
@@ -213,8 +216,8 @@ For the details of the ASIN step, see [`.vscode/notes/azw3-asin-injection.md`](.
 - Try another USB cable or port. Some cables only charge.
 - On Linux, see [How ABS2Kindle finds your Kindle](#how-abs2kindle-finds-your-kindle) below for what your desktop needs.
 
-**"Device busy" or "Dolphin may be holding the device"** (Linux)
-Another app is using the Kindle, usually a file manager window showing it. Close that window and send again. On KDE this shouldn't happen, because ABS2Kindle shares KDE's own connection to the Kindle.
+**"Device busy" or "Another app may be using the Kindle"** (Linux)
+Usually a file manager window (Files, Dolphin) is showing the Kindle. Close that window and send again. On KDE this shouldn't happen, because ABS2Kindle shares KDE's own connection to the Kindle.
 
 **"Calibre not found"**
 Install Calibre (see [Requirements](#installing-calibre)) and restart ABS2Kindle.

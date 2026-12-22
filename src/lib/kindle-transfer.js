@@ -262,6 +262,10 @@ async function copyToKindle(srcPath, destPath, device) {
         "copyToKindle: fs.copyFileSync failed, trying gio:",
         e1.message,
       );
+      // A full Kindle isn't busy, and gio would fail the same way.
+      if (e1.code === "ENOSPC") {
+        throw new Error("There isn't enough free space on the Kindle");
+      }
     }
 
     // ── Attempt 2: gio copy ──────────────────────────────────────
@@ -283,32 +287,43 @@ async function copyToKindle(srcPath, destPath, device) {
         );
       });
       return;
-    } catch (e2) {}
-    console.warn("copyToKindle: gio copy failed:", e2.message);
+    } catch (e2) {
+      console.warn("copyToKindle: gio copy failed:", e2.message);
+    }
   }
 
   // ── Both methods failed ──────────────────────────────────────
   throw new Error(DOLPHIN_BLOCKING_ERROR);
 }
 
-function copyToKindleWindows(srcPath, deviceName, storageName, filename) {
-  return new Promise((resolve, reject) => {
-    // CopyHere copies the file keeping its source filename, so we rename the
-    // tmp file to the desired destination name before copying, then restore it.
-    const srcDir = path.dirname(srcPath);
-    const renamedPath = path.join(srcDir, filename);
-    let didRename = false;
-    try {
-      fs.renameSync(srcPath, renamedPath);
-      didRename = true;
-    } catch (e) {
-      return reject(new Error(`Failed to stage file for copy: ${e.message}`));
-    }
-
-    const safeSrc = renamedPath.replace(/\//g, "\\");
-    // Escape single quotes for PowerShell single-quoted strings by doubling them
-    const psEsc = (s) => s.replace(/'/g, "''");
-    const script = `
+/**
+ * Build the PowerShell script that copies one file to a Windows MTP Kindle.
+ *
+ * CopyHere returns no result and gives no notice when it finishes, and the
+ * copy dies with this process, so the script stays alive until the Kindle
+ * lists the file at its full size. Its last line is one of:
+ *
+ *   OK                 the file is there and its size matches
+ *   OK-UNVERIFIED      the file is there but the Kindle doesn't report sizes
+ *   INCOMPLETE|<size>  timed out, the file is there with another size
+ *   MISSING            timed out, the file never appeared
+ *
+ * If an older file already has the name, a matching size alone could be that
+ * old file. The script then waits to see it change, or for holdSeconds.
+ */
+function buildWindowsCopyScript({
+  deviceName,
+  storageName,
+  srcPath,
+  filename,
+  expectedSize,
+  waitSeconds,
+  holdSeconds,
+  pollMs = 500,
+}) {
+  // Escape single quotes for PowerShell single-quoted strings by doubling them
+  const psEsc = (s) => s.replace(/'/g, "''");
+  return `
         $shell = New-Object -ComObject Shell.Application
         $device = $shell.NameSpace(17).Items() | Where-Object { $_.Name -eq '${psEsc(deviceName)}' }
         if (-not $device) { Write-Error "Device not found"; exit 1 }
@@ -317,32 +332,107 @@ function copyToKindleWindows(srcPath, deviceName, storageName, filename) {
         $docs = $storage.GetFolder.Items() | Where-Object { $_.Name -eq 'documents' }
         if (-not $docs) { Write-Error "Documents folder not found"; exit 1 }
         $docsFolder = $docs.GetFolder
-        $docsFolder.CopyHere('${psEsc(safeSrc)}')
-        # Wait for copy to finish
-        $timeout = 30
-        $elapsed = 0
-        while ($elapsed -lt $timeout) {
-            Start-Sleep -Milliseconds 500
-            $existing = $docsFolder.Items() | Where-Object { $_.Name -eq '${psEsc(filename)}' }
-            if ($existing) { break }
-            $elapsed += 0.5
+
+        function Find-Book {
+            $docsFolder.Items() | Where-Object { $_.Name -eq '${psEsc(filename)}' } | Select-Object -First 1
         }
-        Write-Output "OK"
+        # 0 means the Kindle didn't report a size.
+        function Get-BookSize($item) {
+            $size = 0
+            try { $size = [uint64]$item.ExtendedProperty('System.Size') } catch {}
+            if (-not $size) { try { $size = [uint64]$item.Size } catch {} }
+            return $size
+        }
+
+        $expected = [uint64]${expectedSize}
+        $old = Find-Book
+        $changed = -not $old
+        if ($old) { $oldSize = Get-BookSize $old; $oldDate = [string]$old.ModifyDate }
+
+        $docsFolder.CopyHere('${psEsc(srcPath)}')
+
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $sizeMatches = 0
+        $size = $null
+        while ($clock.Elapsed.TotalSeconds -lt ${waitSeconds}) {
+            Start-Sleep -Milliseconds ${pollMs}
+            $book = Find-Book
+            if (-not $book) { $changed = $true; $sizeMatches = 0; $size = $null; continue }
+            $size = Get-BookSize $book
+            if ($size -ne $oldSize -or [string]$book.ModifyDate -ne $oldDate) { $changed = $true }
+            $held = $clock.Elapsed.TotalSeconds -ge ${holdSeconds}
+            if ($size -eq 0) {
+                if ($held) { Write-Output "OK-UNVERIFIED"; exit 0 }
+            } elseif ($size -eq $expected) {
+                # Twice in a row, in case it is listed before it is written.
+                $sizeMatches++
+                if ($sizeMatches -ge 2 -and ($changed -or $held)) { Write-Output "OK"; exit 0 }
+            } else {
+                $sizeMatches = 0
+            }
+        }
+        if ($null -eq $size) { Write-Output "MISSING" } else { Write-Output "INCOMPLETE|$size" }
         `;
+}
+
+/** Turn the copy script's output into an error message, or null on success. */
+function windowsCopyError(stdout, filename) {
+  const result = stdout.trim().split("\n").pop().trim();
+  if (result === "OK") return null;
+  if (result === "OK-UNVERIFIED") {
+    console.warn(
+      `copyToKindle: "${filename}" is on the Kindle, but Windows didn't report its size`,
+    );
+    return null;
+  }
+  if (result === "MISSING") {
+    return "The book didn't appear on the Kindle. Check that the Kindle is unlocked and has free space, then try again.";
+  }
+  if (!result.startsWith("INCOMPLETE")) return "Copy may not have completed";
+  return "The book was only partly copied. Remove it from the Kindle, check the free space, then try again.";
+}
+
+function copyToKindleWindows(srcPath, deviceName, storageName, filename) {
+  return new Promise((resolve, reject) => {
+    // CopyHere copies the file keeping its source filename, so we rename the
+    // tmp file to the desired destination name before copying, then restore it.
+    const srcDir = path.dirname(srcPath);
+    const renamedPath = path.join(srcDir, filename);
+    let expectedSize = 0;
+    try {
+      expectedSize = fs.statSync(srcPath).size;
+      fs.renameSync(srcPath, renamedPath);
+    } catch (e) {
+      return reject(new Error(`Failed to stage file for copy: ${e.message}`));
+    }
+
+    // Allow for a slow 1 MB/s, on top of a minute to get going.
+    const megabytes = Math.ceil(expectedSize / 1e6);
+    const waitSeconds = 60 + megabytes;
+    const script = buildWindowsCopyScript({
+      deviceName,
+      storageName,
+      srcPath: renamedPath.replace(/\//g, "\\"),
+      filename,
+      expectedSize,
+      waitSeconds,
+      holdSeconds: 10 + Math.ceil(megabytes / 2),
+    });
     execFile(
       "powershell",
       ["-NoProfile", "-NonInteractive", "-Command", script],
-      { timeout: 60000 },
+      // CopyHere itself may block for the whole copy before the wait starts.
+      { timeout: (waitSeconds * 2 + 60) * 1000 },
       (err, stdout, stderr) => {
         // Restore original tmp filename so main.js can clean it up normally
-        if (didRename) {
-          try {
-            fs.renameSync(renamedPath, srcPath);
-          } catch (_) {}
-        }
-        if (err) reject(new Error(stderr || err.message));
-        else if (!stdout.includes("OK"))
-          reject(new Error("Copy may not have completed"));
+        try {
+          fs.renameSync(renamedPath, srcPath);
+        } catch (_) {}
+        if (err?.killed)
+          return reject(new Error("Copying to the Kindle took too long"));
+        if (err) return reject(new Error(stderr || err.message));
+        const problem = windowsCopyError(stdout, filename);
+        if (problem) reject(new Error(problem));
         else resolve();
       },
     );
@@ -359,4 +449,6 @@ module.exports = {
   readAsinFromBuffer,
   readAsinFromAzw3,
   copyToKindle,
+  buildWindowsCopyScript,
+  windowsCopyError,
 };

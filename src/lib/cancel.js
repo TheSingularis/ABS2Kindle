@@ -11,6 +11,11 @@ function throwIfCancelled(signal) {
   if (signal?.aborted) throw new Error(CANCELLED_ERROR);
 }
 
+/** True for our own cancel error and for an aborted request or download. */
+function isCancelled(err) {
+  return err.message === CANCELLED_ERROR || err.name === "AbortError";
+}
+
 /**
  * Stop a converter and the helper processes it started.
  *
@@ -53,4 +58,9 @@ function execFileCancellable(cmd, args, options, signal, callback) {
   signal?.addEventListener("abort", onAbort, { once: true });
 }
 
-module.exports = { CANCELLED_ERROR, throwIfCancelled, execFileCancellable };
+module.exports = {
+  CANCELLED_ERROR,
+  isCancelled,
+  throwIfCancelled,
+  execFileCancellable,
+};
