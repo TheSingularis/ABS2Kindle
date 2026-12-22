@@ -212,6 +212,19 @@ test("KDE: removing a book passes its exact name and never runs it", { skip: lin
   assert.equal(calls("kioclient5").length, count);
 });
 
+test("KDE: a Kindle with KOReader is marked, others aren't", { skip: linuxOnly }, async (t) => {
+  const base = "mtp:/Kindle/Internal Storage";
+  fakeKde(t, [
+    { name: "Kindle", storages: { "Internal Storage": { ...KINDLE, koreader: [] } } },
+    { name: "Kindle 2", storages: { "Internal Storage": KINDLE } },
+  ]);
+  const [first, second] = await findKmtpdDevices();
+  assert.equal(first.koreader, true);
+  assert.equal(first.kioStorageUri, base);
+  assert.equal(first.kioDocumentsUri, `${base}/documents`);
+  assert.equal("koreader" in second, false);
+});
+
 test("KDE: books are listed and read by their exact names", { skip: linuxOnly }, async (t) => {
   const calls = fakeKde(t, [
     { name: "Kindle", storages: { "Internal Storage": { documents: ["The $100 Startup.azw3", "#1.azw3", "x.sdr"] } } },
@@ -310,7 +323,7 @@ test("Windows: the scan finds the right devices", { skip: PWSH ? false : "PowerS
     }
     $testDrives = @(
       ${driveObj(drive("k1", ["documents"]), "Kindle")},
-      ${driveObj(drive("k2", ["documents", "system/thumbnails"]), "BOOKS")},
+      ${driveObj(drive("k2", ["documents", "system/thumbnails", "koreader"]), "BOOKS")},
       ${driveObj(drive("stick", ["documents", "system"]), "STICK")},
       ${driveObj(drive("hdd", ["documents", "system/thumbnails"]), "Kindle", "Fixed")}
     )
@@ -321,7 +334,7 @@ test("Windows: the scan finds the right devices", { skip: PWSH ? false : "PowerS
       ${folder("Old phone", [folder("Internal", [docs, folder("Android", []), folder("system", [])])], mtp + "swd#wpd#x")},
       ${folder("Cloud Drive", [folder("Internal", [docs, folder("system", [])])], "::{ABC}")},
       ${folder("Kindle", [folder("Internal Storage", [docs])], "")},
-      ${folder("José", [folder("Internal Storage", [docs])], mtp + "usb#vid_1949&pid_9981#x")},
+      ${folder("José", [folder("Internal Storage", [folder("koreader", []), docs])], mtp + "usb#vid_1949&pid_9981#x")},
       ${folder("Unlabelled", [folder("Internal Storage", [docs, folder("system", [])])], mtp + "swd#wpd#y")},
       $broken
     )
@@ -342,6 +355,7 @@ test("Windows: the scan finds the right devices", { skip: PWSH ? false : "PowerS
       ["Unlabelled", "Internal Storage", 2],
     ],
   );
+  assert.deepEqual(found.filter((d) => d.koreader).map((d) => d.name), ["BOOKS", "José"]);
   assert.match(stdout, /"kind":"error"/);
   assert.doesNotMatch(stdout, /Broken/); // errors are logged, so no names
 });

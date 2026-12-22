@@ -243,6 +243,7 @@
                         <div class="settings-tabs" id="settings-tabs" role="tablist">
                             <button class="settings-tab active" role="tab" data-tab="server" aria-selected="true">Server</button>
                             <button class="settings-tab" role="tab" data-tab="comics" aria-selected="false">Comics</button>
+                            <button class="settings-tab" role="tab" data-tab="koreader" aria-selected="false">KOReader</button>
                             <button class="settings-tab" role="tab" data-tab="updates" aria-selected="false">Updates</button>
                             <button class="settings-tab" role="tab" data-tab="help" aria-selected="false">Help</button>
                         </div>
@@ -345,6 +346,21 @@
                                 <span>Keep colour (for colour Kindles)</span>
                             </label>
 
+                          </div>
+
+                          <!-- KOReader -->
+                          <div class="settings-panel hidden" id="settings-panel-koreader" role="tabpanel">
+                            <p class="settings-hint">For jailbroken Kindles with KOReader. Ebooks, comics and PDFs go to the folder KOReader opens, in their original format, without conversion. The Kindle's own library doesn't show EPUBs or comics sent this way.</p>
+
+                            <label class="checkbox-row">
+                                <input type="checkbox" id="chk-koreader" />
+                                <span>Send books to KOReader</span>
+                            </label>
+
+                            <label>KOReader folder (optional)
+                                <input type="text" id="input-koreader-folder" placeholder="Leave empty to use KOReader's home folder" autocomplete="off" spellcheck="false" />
+                            </label>
+                            <span id="koreader-status" class="settings-hint" role="status"></span>
                           </div>
 
                           <!-- Updates -->

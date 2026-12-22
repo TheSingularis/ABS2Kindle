@@ -35,7 +35,10 @@ function buildDeviceEntry(mountPath, rawName, documentsPath) {
       ).length;
   } catch (_) {}
 
-  return { name, path: mountPath, documentsPath, bookCount };
+  const device = { name, path: mountPath, documentsPath, bookCount };
+  // Only a jailbroken Kindle can have KOReader; see koreader.js.
+  if (fs.existsSync(path.join(mountPath, "koreader"))) device.koreader = true;
+  return device;
 }
 
 /**
@@ -203,6 +206,7 @@ async function findKmtpdDevices() {
       const lsOut = await ls(kioDocumentsUri);
       if (lsOut === null) continue; // no documents folder on this storage
 
+      const rootNames = ((await ls(uri)) || "").split("\n").map((l) => l.trim());
       found.push({
         identity,
         device: {
@@ -212,6 +216,7 @@ async function findKmtpdDevices() {
           kioDocumentsUri,
           bookCount: (lsOut.match(/\.(epub|mobi|azw3|azw|pdf)\n/gi) || []).length,
           via: "kmtpd",
+          ...(rootNames.includes("koreader") && { koreader: true, kioStorageUri: uri }),
         },
       });
     }
@@ -250,7 +255,8 @@ const WINDOWS_SCAN_SCRIPT = `
       if (-not $isKindle) { continue }
       $books = @(Get-ChildItem -LiteralPath $docs -File | Where-Object { $_.Name -match $bookPattern }).Count
       if (-not $label) { $label = 'Kindle' }
-      @{ kind = 'drive'; name = $label; root = $root; books = $books } | ConvertTo-Json -Compress
+      $koreader = Test-Path -LiteralPath (Join-Path $root 'koreader') -PathType Container
+      @{ kind = 'drive'; name = $label; root = $root; books = $books; koreader = $koreader } | ConvertTo-Json -Compress
     } catch {
       [Console]::Error.WriteLine("Drive $($drive.Name): $($_.Exception.Message)")
     }
@@ -274,11 +280,15 @@ const WINDOWS_SCAN_SCRIPT = `
       foreach ($storage in $item.GetFolder.Items()) {
         $folder = $storage.GetFolder
         if (-not $folder) { continue }
+        $docs = $null
+        $koreader = $false
         foreach ($sub in $folder.Items()) {
           $rootNames += $sub.Name
-          if ($sub.Name -eq 'documents') {
-            $candidates += , @{ storage = $storage.Name; docs = $sub }
-          }
+          if ($sub.Name -eq 'documents') { $docs = $sub }
+          if ($sub.Name -eq 'koreader') { $koreader = $true }
+        }
+        if ($docs) {
+          $candidates += , @{ storage = $storage.Name; docs = $docs; koreader = $koreader }
         }
       }
       if (-not $isNamed) {
@@ -290,7 +300,7 @@ const WINDOWS_SCAN_SCRIPT = `
         foreach ($f in $c.docs.GetFolder.Items()) {
           if ($f.Name -match $bookPattern) { $books++ }
         }
-        @{ kind = 'mtp'; name = $name; storage = $c.storage; books = $books } | ConvertTo-Json -Compress
+        @{ kind = 'mtp'; name = $name; storage = $c.storage; books = $books; koreader = $c.koreader } | ConvertTo-Json -Compress
       }
     } catch {
       # No device name here: these messages reach the log file.
@@ -327,6 +337,7 @@ function parseWindowsScan(err, stdout, stderr) {
         path: r.root,
         documentsPath: path.win32.join(r.root, "documents"),
         bookCount: r.books,
+        ...(r.koreader && { koreader: true }),
       });
     } else if (r.kind === "mtp") {
       devices.push({
@@ -337,6 +348,7 @@ function parseWindowsScan(err, stdout, stderr) {
         documentsPath: null, // transfer handled via PowerShell
         bookCount: r.books,
         isMtpWindows: true, // flag so send handler knows to use PowerShell copy
+        ...(r.koreader && { koreader: true }),
       });
     }
   }

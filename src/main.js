@@ -6,6 +6,7 @@ const {
   app,
   BrowserWindow,
   clipboard,
+  dialog,
   ipcMain,
   session,
   shell,
@@ -88,6 +89,18 @@ const {
   findJmtpfsDevices,
 } = require("./lib/kindle-detect");
 const { kioJoin, runKioclient } = require("./lib/kio");
+const {
+  bookFolder,
+  copyFromKindle,
+  listFolder: listWindowsFolder,
+  openFolderScript,
+  psEsc,
+} = require("./lib/windows-mtp");
+const {
+  isBookFile,
+  koreaderExtension,
+  useKoreaderFolder,
+} = require("./lib/koreader");
 const { removeHiddenMenuEntry } = require("./lib/linux-menu-cleanup");
 const {
   DOLPHIN_BLOCKING_ERROR,
@@ -100,6 +113,14 @@ const {
   copyToKindle,
   resolveEbookConvert,
 } = require("./lib/kindle-transfer");
+const { createCloseGuard } = require("./lib/close-guard");
+const { createKindleNames } = require("./lib/kindle-names");
+
+// Keeps two different books with the same title apart on the Kindle.
+const kindleNames = createKindleNames({
+  recordPath: path.join(app.getPath("userData"), "kindle-sent-files.json"),
+  cachedAsin: (filename) => asinCache[filename] ?? null,
+});
 const {
   classifySpecialFormat,
   pickComicEbookFile,
@@ -183,6 +204,29 @@ function createWindow() {
     }
     return { action: "deny" };
   });
+  win.on(
+    "close",
+    createCloseGuard({
+      isBusy: () => sendsInFlight > 0,
+      confirmClose: async () => {
+        const { response } = await dialog.showMessageBox(win, {
+          type: "warning",
+          title: "ABS2Kindle",
+          message: "Books are still being sent to your Kindle",
+          detail:
+            "If you close ABS2Kindle now, the remaining books won't be sent, and the current one may be left incomplete on the Kindle.",
+          buttons: ["Keep Sending", "Close Anyway"],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        });
+        return response === 1;
+      },
+      close: () => {
+        if (!win.isDestroyed()) win.close();
+      },
+    }),
+  );
   // Errors in the window. The source address is left out: for a cover image
   // it holds the server address and the token.
   win.webContents.on("console-message", ({ level, message }) => {
@@ -613,6 +657,12 @@ let lastKindleScan = "not scanned yet";
 
 ipcMain.handle("detect-kindles", async () => {
   const result = await detectKindles();
+  if (settingsStore.koreaderMode) {
+    // One after another: MTP handles one operation at a time.
+    for (const [i, device] of result.entries()) {
+      result[i] = await useKoreaderFolder(device, settingsStore.koreaderFolder);
+    }
+  }
   lastKindleScan = describeKindles(result);
   console.log("detect-kindles:", lastKindleScan);
   return result;
@@ -650,7 +700,8 @@ async function detectKindles() {
 }
 
 // ── IPC: Transfer ─────────────────────────────────────────────
-// Books currently being sent; an update restart waits until this is 0.
+// Books currently being sent; an update restart waits until this is 0, and
+// closing the window asks first.
 let sendsInFlight = 0;
 const trackSend =
   (handler) =>
@@ -674,9 +725,11 @@ ipcMain.handle(
     // operation at a time; even for GVFS devices this is the safest approach
     // and copy is by far the fastest step so the serial bottleneck is minimal.
     let copyQueue = Promise.resolve();
+    // Each caller sees its own copy fail; the queue itself always carries on.
     const serialCopy = (fn) => {
-      copyQueue = copyQueue.then(fn);
-      return copyQueue;
+      const copy = copyQueue.then(fn);
+      copyQueue = copy.catch(() => {});
+      return copy;
     };
 
     // Shared abort flag — set on dolphin-blocking so pending copies are skipped.
@@ -707,6 +760,8 @@ ipcMain.handle(
       };
 
       try {
+        if (device?.folderError) throw new Error(device.folderError);
+
         // ── Step 1: fetch metadata ────────────────────────────
         progress("downloading");
         const item = await auth.withToken((token) =>
@@ -723,7 +778,6 @@ ipcMain.handle(
         // What someone reads is private; keep it out of the log.
         log.hide(title, "title");
         log.hide(author, "author");
-        const safeTitle = title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 80);
 
         // ── Step 2: download ebook to tmp ─────────────────────
         // Use itemId in filename to avoid collisions on concurrent downloads
@@ -754,7 +808,19 @@ ipcMain.handle(
         let outExt = "azw3";
         let asinWritten = asin;
 
-        if (special && special.kind === "pdf") {
+        // KOReader opens most files as they are, so they skip conversion.
+        const koreaderExt = device?.koreaderFolder
+          ? koreaderExtension(ebookFmt, special, item?.media?.ebookFile?.metadata?.ext)
+          : null;
+
+        if (koreaderExt) {
+          const originalPath = path.join(tmpDir, `abs2k_${itemId}_original.${koreaderExt}`);
+          fs.renameSync(epubPath, originalPath);
+          epubPath = null;
+          azw3Path = originalPath;
+          outExt = koreaderExt;
+          asinWritten = null;
+        } else if (special && special.kind === "pdf") {
           // Kindles read PDF natively — send it unchanged.
           const pdfPath = path.join(tmpDir, `abs2k_${itemId}.pdf`);
           fs.renameSync(epubPath, pdfPath);
@@ -783,7 +849,9 @@ ipcMain.handle(
           epubPath = null;
           azw3Path = converted.outPath;
           comicTmpDir = converted.cleanupDir;
-          outExt = converted.ext;
+          // KOReader only opens an AZW3 file named ".azw".
+          outExt =
+            device?.koreaderFolder && converted.ext === "azw3" ? "azw" : converted.ext;
 
           // Calibre's comic AZW3 has the same EXTH layout as its EPUB output,
           // so the same ASIN patch applies. KCC's dual MOBI/AZW3 file is left
@@ -834,13 +902,37 @@ ipcMain.handle(
         await serialCopy(async () => {
           if (abortCopies) {
             // A previous copy was dolphin-blocked; skip remaining copies.
-            throw new Error("Transfer aborted due to device busy");
+            throw new Error("Not sent, because the device was busy");
           }
           progress("copying", { title });
+          // Chosen here, inside the queue, so it sees the copies before it.
+          const filename = kindleNames.choose({
+            device,
+            documentsPath: kindleDocumentsPath,
+            title,
+            author,
+            ext: outExt,
+            itemId,
+            asin,
+          });
           const destPath = kindleDocumentsPath
-            ? path.join(kindleDocumentsPath, `${safeTitle}.${outExt}`)
-            : `${safeTitle}.${outExt}`;
-          await copyToKindle(azw3Path, destPath, device);
+            ? path.join(kindleDocumentsPath, filename)
+            : filename;
+          try {
+            await copyToKindle(azw3Path, destPath, device);
+          } catch (e) {
+            // Set here, not in the outer catch, so it's in place before the
+            // next queued copy starts.
+            if (e.message === DOLPHIN_BLOCKING_ERROR) abortCopies = true;
+            throw e;
+          }
+          kindleNames.noteSent({
+            device,
+            documentsPath: kindleDocumentsPath,
+            filename,
+            itemId,
+            asin: asinWritten,
+          });
           // Cache ASIN for Windows MTP (no direct file read possible later)
           if (device && device.isMtpWindows && asinWritten) {
             asinCache[path.basename(destPath)] = asinWritten;
@@ -871,7 +963,6 @@ ipcMain.handle(
 
         const isDolphinBlocking = e.message === DOLPHIN_BLOCKING_ERROR;
         const isCalibreMissing = e.message === CALIBRE_NOT_FOUND_ERROR;
-        if (isDolphinBlocking) abortCopies = true;
 
         const progressStatus = isDolphinBlocking
           ? "dolphin-blocking"
@@ -879,7 +970,7 @@ ipcMain.handle(
             ? "calibre-missing"
             : "error";
         const progressError = isDolphinBlocking
-          ? "Dolphin may be holding the device. Close any Dolphin windows showing your Kindle and try again."
+          ? "Another app may be using the Kindle. Close any file manager windows showing it and try again."
           : isCalibreMissing
             ? "Calibre is required for conversion. Download it at https://calibre-ebook.com/download"
             : e.message;
@@ -911,46 +1002,6 @@ ipcMain.handle(
 // ──── Kindle Book Management ──────────────────────────────────
 
 /**
- * Copy a single file from a Windows MTP device to a temp directory via
- * Shell.Application CopyHere, then return the full local path of the copy.
- * The caller is responsible for deleting the file when done.
- */
-function copyFromKindleToTemp(device, filename, tmpDir) {
-  const psEsc = (s) => s.replace(/'/g, "''");
-  const script = `
-    $shell = New-Object -ComObject Shell.Application
-    $dev = $shell.NameSpace(17).Items() | Where-Object { $_.Name -eq '${psEsc(device.deviceName)}' }
-    if (-not $dev) { Write-Error "Device not found"; exit 1 }
-    $storage = $dev.GetFolder.Items() | Where-Object { $_.Name -eq '${psEsc(device.storageName)}' }
-    if (-not $storage) { Write-Error "Storage not found"; exit 1 }
-    $docs = $storage.GetFolder.Items() | Where-Object { $_.Name -eq 'documents' }
-    if (-not $docs) { Write-Error "Documents not found"; exit 1 }
-    $file = $docs.GetFolder.Items() | Where-Object { $_.Name -eq '${psEsc(filename)}' }
-    if (-not $file) { Write-Error "File not found"; exit 1 }
-    $tmpShell = $shell.NameSpace('${psEsc(tmpDir)}')
-    $tmpShell.CopyHere($file)
-    $dest = Join-Path '${psEsc(tmpDir)}' '${psEsc(filename)}'
-    $timeout = 60; $elapsed = 0
-    while ($elapsed -lt $timeout) {
-      if (Test-Path $dest) { Write-Output $dest; exit 0 }
-      Start-Sleep -Milliseconds 500; $elapsed += 0.5
-    }
-    Write-Error "Timeout waiting for copy"; exit 1
-  `;
-  return new Promise((resolve, reject) => {
-    execFile(
-      "powershell",
-      ["-NoProfile", "-NonInteractive", "-Command", script],
-      { timeout: 90000 },
-      (err, stdout, stderr) => {
-        if (err) reject(new Error((stderr || err.message).trim()));
-        else resolve(stdout.trim());
-      },
-    );
-  });
-}
-
-/**
  * Background task: for each uncached AZW3/MOBI on a Windows MTP Kindle,
  * copy to temp, read ASIN, delete, cache, and push a kindle-asin-resolved
  * event to the renderer. Runs serially — MTP is not safe for concurrent ops.
@@ -973,7 +1024,7 @@ async function resolveAsinBackground(filenames, device, sender) {
     let tmpFile = null;
     try {
       fs.mkdirSync(tmpDir, { recursive: true });
-      tmpFile = await copyFromKindleToTemp(device, filename, tmpDir);
+      tmpFile = await copyFromKindle(device, bookFolder(device), filename, tmpDir);
       const asin = readAsinFromAzw3(tmpFile);
       if (asin) {
         asinCache[filename] = asin;
@@ -995,8 +1046,8 @@ async function resolveAsinBackground(filenames, device, sender) {
 }
 
 ipcMain.handle("list-kindle-books", async (event, { device }) => {
+  if (device.folderError) return { ok: false, error: device.folderError };
   const { spawn } = require("child_process");
-  const BOOK_EXTS = [".epub", ".mobi", ".azw3", ".azw", ".pdf"];
 
   // Annotate a filename with its ASIN (read from the file if path is accessible).
   const annotate = (filename, dirPath) => {
@@ -1045,58 +1096,22 @@ ipcMain.handle("list-kindle-books", async (event, { device }) => {
     });
   };
 
-  const psEsc = (s) => s.replace(/'/g, "''");
   try {
     if (device.isMtpWindows) {
-      const script = `
-        $shell = New-Object -ComObject Shell.Application
-        $items = $shell.NameSpace(17).Items()
-        foreach ($item in $items) {
-          if ($item.Name -eq '${psEsc(device.deviceName)}') {
-            $storage = $item.GetFolder.Items() | Where-Object { $_.Name -eq '${psEsc(device.storageName)}' }
-            $docs = $storage.GetFolder.Items() | Where-Object { $_.Name -eq 'documents' }
-            foreach ($f in $docs.GetFolder.Items()) {
-              Write-Output $f.Name
-            }
-          }
-        }
-      `;
-      return await new Promise((resolve) => {
-        execFile(
-          "powershell",
-          ["-NoProfile", "-NonInteractive", "-Command", script],
-          (err, stdout) => {
-            if (err) return resolve({ ok: false, error: err.message });
-            const files = stdout
-              .trim()
-              .split("\n")
-              .map((l) => l.trim())
-              .filter((f) =>
-                BOOK_EXTS.some((ext) => f.toLowerCase().endsWith(ext)),
-              )
-              .map((filename) => ({
-                filename,
-                asin: asinCache[filename] ?? null,
-              }));
+      const names = await listWindowsFolder(device, bookFolder(device));
+      const files = names
+        .filter((f) => isBookFile(f, device))
+        .map((filename) => ({ filename, asin: asinCache[filename] ?? null }));
 
-            // Kick off background ASIN resolution for uncached AZW3/MOBI files.
-            // Returns immediately; events arrive via "kindle-asin-resolved".
-            const uncached = files
-              .filter(
-                ({ asin, filename }) =>
-                  !asin && /\.(azw3|mobi|azw)$/i.test(filename),
-              )
-              .map(({ filename }) => filename);
-            if (uncached.length > 0) {
-              resolveAsinBackground(uncached, device, event.sender).catch(
-                console.error,
-              );
-            }
-
-            resolve({ ok: true, files });
-          },
-        );
-      });
+      // Kick off background ASIN resolution for uncached AZW3/MOBI files.
+      // Returns immediately; events arrive via "kindle-asin-resolved".
+      const uncached = files
+        .filter(({ asin, filename }) => !asin && /\.(azw3|mobi|azw)$/i.test(filename))
+        .map(({ filename }) => filename);
+      if (uncached.length > 0) {
+        resolveAsinBackground(uncached, device, event.sender).catch(console.error);
+      }
+      return { ok: true, files: kindleNames.noteListing(device, files) };
     }
 
     if (device.via === "kmtpd") {
@@ -1106,21 +1121,21 @@ ipcMain.handle("list-kindle-books", async (event, { device }) => {
       const filenames = lsOut
         .split("\n")
         .map((l) => l.trim())
-        .filter((l) => BOOK_EXTS.some((ext) => l.toLowerCase().endsWith(ext)));
+        .filter((l) => isBookFile(l, device));
       // Run sequentially — kmtpd handles one MTP operation at a time; concurrent
       // kioclient5 calls against the same device corrupt each other's responses.
       const files = [];
       for (const filename of filenames) {
         files.push(await annotateViaKio(filename, device.kioDocumentsUri));
       }
-      return { ok: true, files };
+      return { ok: true, files: kindleNames.noteListing(device, files) };
     } else {
       // Direct filesystem access (GVFS / USB) — read ASIN from each AZW3/MOBI.
       const files = fs
         .readdirSync(device.documentsPath)
-        .filter((f) => BOOK_EXTS.some((ext) => f.toLowerCase().endsWith(ext)))
+        .filter((f) => isBookFile(f, device))
         .map((filename) => annotate(filename, device.documentsPath));
-      return { ok: true, files };
+      return { ok: true, files: kindleNames.noteListing(device, files) };
     }
   } catch (e) {
     return { ok: false, error: e.message };
@@ -1140,23 +1155,11 @@ ipcMain.handle("delete-kindle-book", async (_, { device, filename }) => {
 
   try {
     if (device.isMtpWindows) {
-      const psEsc = (s) => s.replace(/'/g, "''");
-      const script = `
-        $shell = New-Object -ComObject Shell.Application
-        $items = $shell.NameSpace(17).Items()
-        foreach ($item in $items) {
-          if ($item.Name -eq '${psEsc(device.deviceName)}') {
-            $storage = $item.GetFolder.Items() | Where-Object { $_.Name -eq '${psEsc(device.storageName)}' }
-            $docs = $storage.GetFolder.Items() | Where-Object { $_.Name -eq 'documents' }
-            $file = $docs.GetFolder.Items() | Where-Object { $_.Name -eq '${psEsc(filename)}' }
-            if ($file) {
-              $file.InvokeVerb('delete')
-              Write-Output "OK"
-            } else {
-              Write-Error "File not found: ${psEsc(filename)}"
-            }
-          }
-        }
+      const script = `${openFolderScript(device, bookFolder(device))}
+        $file = $docs.GetFolder.Items() | Where-Object { $_.Name -eq '${psEsc(filename)}' }
+        if (-not $file) { Write-Error "File not found"; exit 1 }
+        $file.InvokeVerb('delete')
+        Write-Output "OK"
       `;
       return await new Promise((resolve) => {
         execFile(
@@ -1172,6 +1175,7 @@ ipcMain.handle("delete-kindle-book", async (_, { device, filename }) => {
               delete asinCache[filename];
               saveAsinCache();
             }
+            kindleNames.noteDeleted(device, filename);
             resolve({ ok: true });
           },
         );
@@ -1186,6 +1190,7 @@ ipcMain.handle("delete-kindle-book", async (_, { device, filename }) => {
       const filePath = path.join(device.documentsPath, filename);
       fs.unlinkSync(filePath);
     }
+    kindleNames.noteDeleted(device, filename);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.message };
