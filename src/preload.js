@@ -13,6 +13,15 @@ contextBridge.exposeInMainWorld("api", {
   testConnection: (opts) => ipcRenderer.invoke("test-connection", opts),
   checkOidcAvailable: (opts) =>
     ipcRenderer.invoke("check-oidc-available", opts),
+  // Server certificates: look at one, trust the one that was shown, and hear
+  // about requests refused because of one.
+  checkCertificate: (opts) => ipcRenderer.invoke("check-certificate", opts),
+  trustCertificate: (opts) => ipcRenderer.invoke("trust-certificate", opts),
+  onCertificateUntrusted: (callback) => {
+    const handler = (_, data) => callback(data);
+    ipcRenderer.on("certificate-untrusted", handler);
+    return () => ipcRenderer.removeListener("certificate-untrusted", handler);
+  },
   checkCalibre: () => ipcRenderer.invoke("check-calibre"),
   checkKcc: (opts) => ipcRenderer.invoke("check-kcc", opts),
   onCalibreStatus: (callback) => {
@@ -21,8 +30,10 @@ contextBridge.exposeInMainWorld("api", {
     return () => ipcRenderer.removeListener("calibre-status", handler);
   },
 
-  // OIDC auth — opens a modal browser window with the ABS OIDC flow
+  // SSO sign-in in the system browser. startOidcLogin resolves when the
+  // sign-in has succeeded, failed or been cancelled.
   startOidcLogin: (opts) => ipcRenderer.invoke("start-oidc-login", opts),
+  cancelOidcLogin: () => ipcRenderer.invoke("cancel-oidc-login"),
   // The SSO access token was renewed (or a new sign-in happened).
   onAuthTokenChanged: (callback) => {
     const handler = (_, data) => callback(data);

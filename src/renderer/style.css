@@ -1560,3 +1560,78 @@ button.secondary:hover {
     padding-top: 12px;
     margin-top: -4px;
 }
+
+/* ── Untrusted certificate dialog ─────────────────────────── */
+#trust-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 110;
+    background: rgba(0, 0, 0, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(2px);
+}
+
+#trust-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    width: 480px;
+    max-width: calc(100vw - 48px);
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+}
+
+#trust-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+}
+
+#trust-title .icon {
+    color: var(--accent);
+    flex-shrink: 0;
+}
+
+#trust-text {
+    color: var(--text2);
+    line-height: 1.5;
+    margin: 0;
+}
+
+#trust-details {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 8px 16px;
+    margin: 0;
+    padding: 12px;
+    background: var(--surface2);
+    border-radius: 8px;
+    font-size: 12px;
+}
+
+#trust-details dt {
+    color: var(--text2);
+}
+
+#trust-details dd {
+    margin: 0;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+#trust-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}

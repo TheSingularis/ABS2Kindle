@@ -280,3 +280,31 @@ test("the window never receives the refresh token", async () => {
     Object.assign(s, before);
   }
 });
+
+test("a server with short-lived access tokens", async (t) => {
+  const short = (agoMs, n = 0) =>
+    jwt(NOW - agoMs + 60e3, { iat: (NOW - agoMs) / 1000, n });
+
+  await t.test("a new one is used, and renewed near its end", async () => {
+    const token = short(0);
+    const fresh = setup({ authMethod: "oidc", accessToken: token, refreshToken: "r1" });
+    assert.strictEqual(await fresh.auth.getToken(), token);
+    assert.strictEqual(fresh.calls.refresh.length, 0);
+
+    const next = short(0, 1);
+    const old = setup({ authMethod: "oidc", accessToken: short(50e3), refreshToken: "r1" }, [refreshed(next, "r2")]);
+    assert.strictEqual(await old.auth.getToken(), next);
+    assert.strictEqual(old.store.refreshToken, "r2");
+  });
+
+  await t.test("scheduled renewals never run in a loop", (tt) => {
+    tt.mock.timers.enable({ apis: ["setTimeout"] });
+    // No iat: the usual five minute margin makes it look due at once.
+    const { auth, calls } = setup({ authMethod: "oidc", accessToken: jwt(NOW + 60e3), refreshToken: "r1" }, [refreshed(jwt(NOW + 60e3), "r2")]);
+    auth.schedule();
+    tt.mock.timers.tick(29e3);
+    assert.strictEqual(calls.refresh.length, 0);
+    tt.mock.timers.tick(2e3);
+    assert.strictEqual(calls.refresh.length, 1);
+  });
+});

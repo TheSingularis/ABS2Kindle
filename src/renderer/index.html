@@ -289,9 +289,10 @@
 
                                     <!-- OIDC panel -->
                                     <div class="auth-panel" id="auth-oidc">
-                                        <p class="oidc-hint">Click <strong>Sign in with SSO</strong> to open the server's login page. ABS2Kindle then stays signed in and renews the session by itself.</p>
+                                        <p class="oidc-hint">Click <strong>Sign in with SSO</strong> to open the server's login page in your web browser. ABS2Kindle then stays signed in and renews the session by itself.</p>
                                         <div class="form-row">
                                             <button id="btn-oidc-login" class="hidden">Sign in with SSO</button>
+                                            <button id="btn-oidc-cancel" class="secondary hidden">Cancel</button>
                                         </div>
                                         <span id="oidc-result"></span>
                                     </div>
@@ -413,6 +414,28 @@
                 <!-- Close button — only visible when all done -->
                 <div id="transfer-footer" class="hidden">
                     <button id="btn-transfer-close">Done</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Untrusted certificate dialog -->
+        <div id="trust-overlay" class="hidden">
+            <div id="trust-panel" role="alertdialog" aria-modal="true" aria-labelledby="trust-title" aria-describedby="trust-text">
+                <div id="trust-title">
+                    <svg class="icon"><use href="#icon-alert" /></svg>
+                    <span id="trust-title-text"></span>
+                </div>
+                <p id="trust-text"></p>
+                <dl id="trust-details">
+                    <dt>Server</dt><dd id="trust-host"></dd>
+                    <dt>Issued to</dt><dd id="trust-subject"></dd>
+                    <dt>Issued by</dt><dd id="trust-issuer"></dd>
+                    <dt>Valid until</dt><dd id="trust-valid"></dd>
+                    <dt>SHA-256</dt><dd id="trust-fingerprint"></dd>
+                </dl>
+                <div id="trust-footer">
+                    <button id="btn-trust-cancel" class="secondary">Cancel</button>
+                    <button id="btn-trust-accept">Trust this server</button>
                 </div>
             </div>
         </div>

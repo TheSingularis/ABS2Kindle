@@ -115,7 +115,9 @@ Open **Settings**, stay on the **Server** tab, and type your server's address in
 Then sign in one of two ways:
 
 - **API Key.** In Audiobookshelf, go to **Settings → Users → API Keys** and create a key for your user (Audiobookshelf 2.26 or later; only admins can create keys). Paste it into **API Key**, click **Save**, then **Test Connection** to check it.
-- **OIDC / SSO.** If your server has OpenID Connect set up (Audiobookshelf **Settings → Authentication**), switch to **OIDC / SSO** and click **Sign in with SSO**. Your server's login page opens in a window; sign in as usual and ABS2Kindle keeps the session, renewing it by itself. You stay signed in as long as you open ABS2Kindle at least once every 30 days (Audiobookshelf's default). On servers older than Audiobookshelf 2.26 the older, non-expiring login is used instead. If the button is greyed out, the server doesn't have OpenID Connect turned on.
+- **OIDC / SSO.** If your server has OpenID Connect set up (Audiobookshelf **Settings → Authentication**), switch to **OIDC / SSO** and click **Sign in with SSO**. Your server's login page opens in your web browser, so your password manager works there. Sign in as usual. If the browser asks, allow it to open ABS2Kindle. ABS2Kindle then keeps the session and renews it by itself. You stay signed in as long as you open ABS2Kindle at least once every 30 days (Audiobookshelf's default). On servers older than Audiobookshelf 2.26 the older, non-expiring login is used instead. If the button is greyed out, the server doesn't have OpenID Connect turned on.
+
+  An admin must allow ABS2Kindle on the server once: in Audiobookshelf, open **Settings → Authentication** and add `abs2kindle://callback` to **Allowed Mobile Redirect URIs**. Your identity provider needs no change if it already works with the Audiobookshelf mobile apps.
 
 ### 2. Plug in your Kindle
 
@@ -175,7 +177,7 @@ Settings has four tabs: **Server** (address and sign-in), **Comics**, **Updates*
 | **API Key / OIDC / SSO** | How you sign in. See [Getting started](#1-connect-to-your-server) |
 | **Save** | Saves the API key |
 | **Test Connection** | Checks the address and key, and says how many libraries it found |
-| **Sign in with SSO** | Opens your server's login page (OIDC / SSO only) |
+| **Sign in with SSO** | Opens your server's login page in your web browser (OIDC / SSO only) |
 | **Comic converter** | **Automatic** uses KCC if it's installed and falls back to Calibre if KCC fails. **Calibre** always uses Calibre. **Kindle Comic Converter only** never falls back, so you see KCC's error if it fails |
 | **Kindle model (used by KCC)** | Tells KCC your screen size. Has no effect on Calibre |
 | **KCC command path** | Where `kcc-c2e` is, if it isn't on your `PATH`. The line under **Comic converter** says whether it was found |
@@ -189,7 +191,16 @@ Settings has four tabs: **Server** (address and sign-in), **Comics**, **Updates*
 
 ![The Comics tab of Settings](docs/images/settings-comics.png)
 
-Settings are stored in `settings.json` in ABS2Kindle's data folder in your user profile.
+Settings are stored in `settings.json` in ABS2Kindle's data folder in your user profile. Only your user account can open the file. Your API key and SSO sign-in are encrypted in it with your system's own protection: Windows data protection, KWallet or GNOME Keyring. On Linux without a keyring, they are saved unencrypted.
+
+### Self-signed certificates
+
+If your server uses `https` with a certificate that your computer doesn't trust, ABS2Kindle shows the certificate's details before it sends anything.
+
+1. Compare the SHA-256 fingerprint with the one on your server, if you can.
+2. Click **Trust this server**.
+
+ABS2Kindle remembers that exact certificate. If the certificate changes, for example when you renew it, you are asked again. To avoid that, install your certificate authority on your computer. ABS2Kindle accepts the authorities that your system trusts.
 
 ## How sending works
 
@@ -231,8 +242,20 @@ ABS2Kindle matches books by the ASIN inside the file, then by title. Books sent 
 **The SSO button is greyed out**
 Your Audiobookshelf server doesn't have OpenID Connect turned on, or the **Server URL** isn't saved yet (look for the green tick).
 
+**ABS2Kindle keeps waiting after you sign in with SSO**
+The browser didn't open ABS2Kindle. Click **Cancel**, then **Sign in with SSO** again, and choose **Open** (or **Allow**) when the browser asks. If the browser never asks, look for a blocked `abs2kindle` link in its site or application settings. On Linux without a desktop environment such as KDE or GNOME, you need `xdg-utils` 1.2 or later.
+
 **"Your SSO session has expired"**
 The session couldn't be renewed, for example because you didn't open ABS2Kindle for over 30 days or the server's token secret was changed. The Settings item shows a warning: open Settings and click **Sign in with SSO** again.
+
+**"The certificate isn't trusted"**
+You clicked **Cancel** when ABS2Kindle asked about your server's certificate. Restart ABS2Kindle to be asked again. See [Self-signed certificates](#self-signed-certificates).
+
+**"Your saved sign-in couldn't be unlocked"**
+Your sign-in is encrypted and your system didn't unlock it, usually because KWallet or GNOME Keyring is locked. Unlock it and restart ABS2Kindle, or sign in again.
+
+**"Didn't answer" or "stopped responding"**
+ABS2Kindle waits 15 seconds to reach your server, and 60 seconds for more data. Check that the server is running and that you can open its address in a browser.
 
 **Comics fail with KCC**
 KCC usually fails because `kindlegen` is missing. In **Automatic** mode the comic is converted with Calibre instead. In **Kindle Comic Converter only** mode the error is shown.

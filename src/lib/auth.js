@@ -1,5 +1,4 @@
-const http = require("http");
-const https = require("https");
+const { requestJson } = require("./server-http");
 
 /**
  * Token handling for the two ways of signing in.
@@ -19,6 +18,8 @@ const https = require("https");
 
 // Renew the access token when it has less than this left.
 const REFRESH_MARGIN_MS = 5 * 60 * 1000;
+// Shortest wait before a scheduled renewal, so it can never run in a loop.
+const MIN_RENEW_DELAY_MS = 30 * 1000;
 
 class SignInRequiredError extends Error {
   constructor(message) {
@@ -38,51 +39,47 @@ function currentToken(s) {
   return usesSsoTokens(s) ? s.accessToken : s.apiKey;
 }
 
-/** Expiry of a JWT in ms since epoch, or null when it has none or isn't a JWT. */
-function tokenExpiry(token) {
+/** The payload of a JWT, or null when it isn't one. */
+function tokenPayload(token) {
   if (typeof token !== "string") return null;
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   try {
-    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-    return typeof payload.exp === "number" ? payload.exp * 1000 : null;
+    return JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
   } catch {
     return null;
   }
 }
 
+/** Expiry of a JWT in ms since epoch, or null when it has none or isn't a JWT. */
+function tokenExpiry(token) {
+  const exp = tokenPayload(token)?.exp;
+  return typeof exp === "number" ? exp * 1000 : null;
+}
+
+/**
+ * When to renew a token, in ms since epoch, or null when it doesn't expire.
+ * A server can be set to give out tokens that live for less than the usual
+ * margin. Those are renewed after three quarters of their life; otherwise
+ * every new token would look due at once.
+ */
+function renewalTime(token) {
+  const exp = tokenExpiry(token);
+  if (exp === null) return null;
+  const { iat } = tokenPayload(token);
+  const life = typeof iat === "number" ? exp - iat * 1000 : Infinity;
+  return exp - Math.min(REFRESH_MARGIN_MS, life / 4);
+}
+
 /** POST /auth/refresh with the refresh token in x-refresh-token. */
 function postRefresh(serverUrl, refreshToken) {
-  return new Promise((resolve, reject) => {
-    const url = new URL(`${serverUrl}/auth/refresh`);
-    const lib = url.protocol === "https:" ? https : http;
-    const req = lib.request(
-      {
-        hostname: url.hostname,
-        port: url.port || (url.protocol === "https:" ? 443 : 80),
-        path: url.pathname + url.search,
-        method: "POST",
-        headers: {
-          "x-refresh-token": refreshToken,
-          Accept: "application/json",
-          "Content-Length": 0,
-        },
-        rejectUnauthorized: false,
-      },
-      (res) => {
-        let data = "";
-        res.on("data", (c) => (data += c));
-        res.on("end", () => {
-          let body = data;
-          try {
-            body = JSON.parse(data);
-          } catch {}
-          resolve({ status: res.statusCode, body });
-        });
-      },
-    );
-    req.on("error", reject);
-    req.end();
+  return requestJson(`${serverUrl}/auth/refresh`, {
+    method: "POST",
+    headers: {
+      "x-refresh-token": refreshToken,
+      Accept: "application/json",
+      "Content-Length": 0,
+    },
   });
 }
 
@@ -169,8 +166,8 @@ function createAuth({
   async function getToken() {
     if (!usesSsoTokens(settingsStore)) return settingsStore.apiKey;
     if (canRefresh()) {
-      const exp = tokenExpiry(settingsStore.accessToken);
-      if (!settingsStore.accessToken || (exp !== null && exp - now() < REFRESH_MARGIN_MS)) {
+      const due = renewalTime(settingsStore.accessToken);
+      if (!settingsStore.accessToken || (due !== null && due < now())) {
         return refresh();
       }
     }
@@ -209,9 +206,9 @@ function createAuth({
     clearTimeout(timer);
     timer = null;
     if (!canRefresh()) return;
-    const exp = tokenExpiry(settingsStore.accessToken);
-    if (exp === null) return;
-    const delay = Math.max(0, exp - REFRESH_MARGIN_MS - now());
+    const due = renewalTime(settingsStore.accessToken);
+    if (due === null) return;
+    const delay = Math.max(MIN_RENEW_DELAY_MS, due - now());
     // setTimeout overflows past ~24.8 days.
     timer = setTimeout(() => {
       // The user may have switched to an API key since.

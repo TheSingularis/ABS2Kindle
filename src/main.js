@@ -7,18 +7,20 @@ const {
   BrowserWindow,
   clipboard,
   ipcMain,
-  session,
   shell,
 } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
-const http = require("http");
-const https = require("https");
 const crypto = require("crypto");
 const execFile = require("child_process").execFile;
 
-const { settingsStore, loadSettings, saveSettings } = require("./lib/settings");
+const {
+  settingsStore,
+  loadSettings,
+  saveSettings,
+  isSignInLocked,
+} = require("./lib/settings");
 const log = require("./lib/log");
 const {
   buildDiagnostics,
@@ -52,10 +54,15 @@ function saveAsinCache() {
 }
 const { absRequest, downloadFile } = require("./lib/abs-client");
 const {
-  createAuth,
-  currentToken,
-  tokensFromLoginResponse,
-} = require("./lib/auth");
+  configureTrust,
+  useSystemCertificates,
+  requestJson,
+  checkCertificate,
+  isCertificateAccepted,
+} = require("./lib/server-http");
+const { createAuth, currentToken } = require("./lib/auth");
+const { createSsoLogin } = require("./lib/sso-login");
+const { findAppUrl, registerUrlHandler } = require("./lib/url-handler");
 
 // Picks the token for each ABS request and keeps an SSO session alive.
 const auth = createAuth({
@@ -79,8 +86,30 @@ const auth = createAuth({
 // and authToken is the token to put in cover image URLs.
 function settingsForWindow() {
   const { refreshToken, ...rest } = settingsStore;
-  return { ...rest, authToken: currentToken(settingsStore) };
+  return {
+    ...rest,
+    authToken: currentToken(settingsStore),
+    signInLocked: isSignInLocked(),
+  };
 }
+
+// ── Server certificates ───────────────────────────────────────
+configureTrust({
+  getTrustedCertificates: () => settingsStore.trustedCertificates,
+  onUntrustedCertificate: (origin) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("certificate-untrusted", { origin });
+    }
+  },
+});
+
+// Covers load through Chromium, which does its own check.
+// Accept there what the user trusted, and nothing else.
+app.on("certificate-error", (event, _wc, url, _error, certificate, callback) => {
+  const accepted = isCertificateAccepted(url, certificate.fingerprint);
+  if (accepted) event.preventDefault();
+  callback(accepted);
+});
 const {
   findKindleMounts,
   findKindleMountsWindows,
@@ -224,290 +253,90 @@ ipcMain.handle("save-settings", (_, data) => {
 
 // Hits the public /ping endpoint — no auth required.
 // Returns { ok: true } when the server responds with { "success": true }.
+// A failed call's `code` is "certificate-untrusted" when the certificate is
+// the problem.
 ipcMain.handle("ping-server", async (_, { serverUrl }) => {
-  return new Promise((resolve) => {
-    try {
-      const url = new URL(`${serverUrl}/ping`);
-      const lib = url.protocol === "https:" ? https : http;
-      const req = lib.request(
-        {
-          hostname: url.hostname,
-          port: url.port,
-          path: url.pathname,
-          method: "GET",
-          rejectUnauthorized: false,
-        },
-        (res) => {
-          let data = "";
-          res.on("data", (c) => (data += c));
-          res.on("end", () => {
-            try {
-              const json = JSON.parse(data);
-              if (json?.success === true) resolve({ ok: true });
-              else resolve({ ok: false, error: "Not an ABS server" });
-            } catch {
-              resolve({ ok: false, error: "Could not parse response" });
-            }
-          });
-        },
-      );
-      req.on("error", (e) => resolve({ ok: false, error: e.message }));
-      req.end();
-    } catch (e) {
-      resolve({ ok: false, error: e.message });
-    }
-  });
+  try {
+    const { body } = await requestJson(`${serverUrl}/ping`);
+    if (typeof body === "string")
+      return { ok: false, error: "Could not parse response" };
+    if (body?.success === true) return { ok: true };
+    return { ok: false, error: "Not an ABS server" };
+  } catch (e) {
+    return { ok: false, error: e.message, code: e.code };
+  }
 });
 
 // Hits the public /status endpoint — no auth required.
 // Returns { available: true } when the server's authActiveAuthMethods includes "openid".
 ipcMain.handle("check-oidc-available", async (_, { serverUrl }) => {
-  return new Promise((resolve) => {
-    try {
-      const url = new URL(`${serverUrl}/status`);
-      const lib = url.protocol === "https:" ? https : http;
-      const req = lib.request(
-        {
-          hostname: url.hostname,
-          port: url.port,
-          path: url.pathname,
-          method: "GET",
-          rejectUnauthorized: false,
-        },
-        (res) => {
-          let data = "";
-          res.on("data", (c) => (data += c));
-          res.on("end", () => {
-            try {
-              const json = JSON.parse(data);
-              const methods = json?.authMethods;
-              resolve({
-                available: Array.isArray(methods) && methods.includes("openid"),
-              });
-            } catch {
-              resolve({ available: false });
-            }
-          });
-        },
-      );
-      req.on("error", () => resolve({ available: false }));
-      req.end();
-    } catch {
-      resolve({ available: false });
-    }
-  });
+  try {
+    const { body } = await requestJson(`${serverUrl}/status`);
+    const methods = body?.authMethods;
+    return {
+      available: Array.isArray(methods) && methods.includes("openid"),
+    };
+  } catch {
+    return { available: false };
+  }
 });
 
 ipcMain.handle("test-connection", async (_, { serverUrl, apiKey }) => {
-  return new Promise((resolve) => {
-    try {
-      const url = new URL(`${serverUrl}/api/libraries`);
-      const lib = url.protocol === "https:" ? https : http;
-      const req = lib.request(
-        {
-          hostname: url.hostname,
-          port: url.port,
-          path: url.pathname,
-          method: "GET",
-          headers: { Authorization: `Bearer ${apiKey}` },
-          rejectUnauthorized: false,
-        },
-        (res) => {
-          let data = "";
-          res.on("data", (c) => (data += c));
-          res.on("end", () => {
-            try {
-              const json = JSON.parse(data);
-              if (json?.libraries)
-                resolve({ ok: true, count: json.libraries.length });
-              else resolve({ ok: false, error: "Unexpected response" });
-            } catch {
-              resolve({ ok: false, error: "Could not parse response" });
-            }
-          });
-        },
-      );
-      req.on("error", (e) => resolve({ ok: false, error: e.message }));
-      req.end();
-    } catch (e) {
-      resolve({ ok: false, error: e.message });
-    }
-  });
+  try {
+    const { body } = await requestJson(`${serverUrl}/api/libraries`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (typeof body === "string")
+      return { ok: false, error: "Could not parse response" };
+    if (body?.libraries) return { ok: true, count: body.libraries.length };
+    return { ok: false, error: "Unexpected response" };
+  } catch (e) {
+    return { ok: false, error: e.message, code: e.code };
+  }
 });
 
-// ── IPC: OIDC Login ───────────────────────────────────────────
-// Opens the ABS OIDC flow in a dedicated BrowserWindow.
-// Uses PKCE (S256) as required by the ABS OAuth2 implementation.
-// On success the access and refresh tokens are saved here (ABS 2.26+; older
-// servers only send the non-expiring user.token) and { ok: true } is returned.
+// Fingerprints shown to the user, by host. Only these can be trusted.
+const shownCertificates = new Map();
 
-// PKCE helpers (Node built-ins only, no extra deps)
-function generateVerifier() {
-  return crypto.randomBytes(40).toString("hex"); // 80-char hex → >256 bits
-}
-
-function generateChallenge(verifier) {
-  return crypto.createHash("sha256").update(verifier).digest("base64url"); // base64url without padding
-}
-
-function generateState() {
-  return crypto.randomBytes(20).toString("hex");
-}
-
-ipcMain.handle("start-oidc-login", async (event, { serverUrl }) => {
-  const verifier = generateVerifier();
-  const challenge = generateChallenge(verifier);
-  const state = generateState();
-
-  // Use a dedicated, isolated session so OIDC cookies don't bleed into the
-  // main app session and can be cleaned up completely afterwards.
-  const oidcSession = session.fromPartition("persist:oidc-flow", {
-    cache: false,
-  });
-
-  // Build the initial /auth/openid URL — ABS will 302-redirect to the IdP,
-  // and after login the IdP posts back to /auth/openid/mobile-redirect which
-  // in turn 302-redirects to abs2kindle://callback?code=…&state=…
-  const authUrl = new URL(`${serverUrl}/auth/openid`);
-  authUrl.searchParams.set("code_challenge", challenge);
-  authUrl.searchParams.set("code_challenge_method", "S256");
-  authUrl.searchParams.set("response_type", "code");
-  authUrl.searchParams.set("redirect_uri", "abs2kindle://callback");
-  authUrl.searchParams.set("client_id", "ABS2Kindle");
-  authUrl.searchParams.set("state", state);
-
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      // Clean up the OIDC session cookies so stale state never affects future flows.
-      oidcSession.clearStorageData().catch(() => {});
-      if (!win.isDestroyed()) win.close();
-      resolve(result);
-    };
-
-    const win = new BrowserWindow({
-      width: 900,
-      height: 700,
-      parent: mainWindow,
-      modal: true,
-      autoHideMenuBar: true,
-      webPreferences: {
-        session: oidcSession,
-        nodeIntegration: false,
-        contextIsolation: true,
-      },
-    });
-
-    // Intercept the abs2kindle://callback redirect that the ABS mobile-redirect
-    // endpoint issues after the IdP logs the user in.
-    win.webContents.on("will-navigate", (e, navUrl) => {
-      if (!navUrl.startsWith("abs2kindle://callback")) return;
-      e.preventDefault();
-      handleCallback(navUrl);
-    });
-
-    // Electron also fires will-redirect for 302 responses; cover that path too.
-    win.webContents.on("will-redirect", (e, navUrl) => {
-      if (!navUrl.startsWith("abs2kindle://callback")) return;
-      e.preventDefault();
-      handleCallback(navUrl);
-    });
-
-    win.on("closed", () => {
-      if (!settled) finish({ ok: false, error: "Login window was closed" });
-    });
-
-    win.loadURL(authUrl.toString()).catch((err) => {
-      finish({ ok: false, error: err.message });
-    });
-
-    async function handleCallback(callbackUrl) {
-      try {
-        const parsed = new URL(callbackUrl);
-        const returnedState = parsed.searchParams.get("state");
-        const code = parsed.searchParams.get("code");
-
-        if (returnedState !== state) {
-          return finish({
-            ok: false,
-            error: "OIDC state mismatch — possible CSRF",
-          });
-        }
-        if (!code) {
-          return finish({ ok: false, error: "No code received in callback" });
-        }
-
-        // Exchange the code for a token via /auth/openid/callback.
-        // The session cookies from the /auth/openid request must accompany this
-        // call — we pull them from the OIDC session's cookie store.
-        const serverOrigin = new URL(serverUrl).origin;
-        const cookieList = await oidcSession.cookies.get({ url: serverOrigin });
-        const cookieHeader = cookieList
-          .map((c) => `${c.name}=${c.value}`)
-          .join("; ");
-
-        const tokenUrl = new URL(`${serverUrl}/auth/openid/callback`);
-        tokenUrl.searchParams.set("state", state);
-        tokenUrl.searchParams.set("code", code);
-        tokenUrl.searchParams.set("code_verifier", verifier);
-
-        const tokenResult = await new Promise((res, rej) => {
-          const parsed2 = tokenUrl;
-          const lib2 = parsed2.protocol === "https:" ? https : http;
-          const req = lib2.request(
-            {
-              hostname: parsed2.hostname,
-              port: parsed2.port || (parsed2.protocol === "https:" ? 443 : 80),
-              path: parsed2.pathname + parsed2.search,
-              method: "GET",
-              headers: {
-                Cookie: cookieHeader,
-                Accept: "application/json",
-              },
-              rejectUnauthorized: false,
-            },
-            (r) => {
-              let data = "";
-              r.on("data", (c) => (data += c));
-              r.on("end", () => {
-                try {
-                  res({ status: r.statusCode, body: JSON.parse(data) });
-                } catch {
-                  res({ status: r.statusCode, body: data });
-                }
-              });
-            },
-          );
-          req.on("error", rej);
-          req.end();
-        });
-
-        // Since ABS 2.26 the response holds a short-lived accessToken and,
-        // because this is the "openid-mobile" flow, a refreshToken. Don't use
-        // user.token from those servers: it's the old non-expiring token,
-        // which can be stale after the server's token secret changes.
-        const tokens =
-          tokenResult.status === 200
-            ? tokensFromLoginResponse(tokenResult.body)
-            : null;
-        if (!tokens) {
-          const msg =
-            typeof tokenResult.body === "string"
-              ? tokenResult.body
-              : (tokenResult.body?.error ?? `HTTP ${tokenResult.status}`);
-          return finish({ ok: false, error: `Token exchange failed: ${msg}` });
-        }
-
-        auth.setSsoTokens({ serverUrl, ...tokens });
-        finish({ ok: true });
-      } catch (err) {
-        finish({ ok: false, error: err.message });
-      }
+// Looks at the server's certificate. Returns { ok: true, trusted: true }, or
+// trusted: false with the details for the "Trust this server" dialog.
+ipcMain.handle("check-certificate", async (_, { serverUrl }) => {
+  try {
+    const result = await checkCertificate(serverUrl);
+    if (!result.trusted) {
+      const { key, fingerprint } = result.certificate;
+      shownCertificates.set(key, fingerprint);
     }
-  });
+    return { ok: true, ...result };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
 });
+
+ipcMain.handle("trust-certificate", (_, { key, fingerprint }) => {
+  if (!fingerprint || shownCertificates.get(key) !== fingerprint)
+    return { ok: false };
+  saveSettings({
+    trustedCertificates: {
+      ...settingsStore.trustedCertificates,
+      [key]: fingerprint,
+    },
+  });
+  return { ok: true };
+});
+
+// ── IPC: SSO sign-in ──────────────────────────────────────────
+// Opens the login page in the system browser; see lib/sso-login.js.
+const ssoLogin = createSsoLogin({
+  registerUrlHandler: () => registerUrlHandler(app),
+  openExternal: (url) => shell.openExternal(url),
+  onTokens: (tokens) => auth.setSsoTokens(tokens),
+});
+
+ipcMain.handle("start-oidc-login", (_, { serverUrl }) =>
+  ssoLogin.start(serverUrl),
+);
+ipcMain.handle("cancel-oidc-login", () => ssoLogin.cancel());
 
 // ── IPC: Library ─────────────────────────────────────────────
 
@@ -1268,6 +1097,8 @@ if (!gotLock) {
     loadSettings();
     log.startLog(app.getPath("userData"));
     console.log(`ABS2Kindle ${app.getVersion()} started on ${process.platform}`);
+    if (isSignInLocked()) console.warn("The saved sign-in couldn't be unlocked");
+    useSystemCertificates();
     removeHiddenMenuEntry(os.homedir());
     auth.schedule();
     createWindow();
@@ -1278,6 +1109,17 @@ if (!gotLock) {
       const result = detectCalibre();
       mainWindow.webContents.send("calibre-status", result);
     });
+  });
+
+  // A second start hands over here and quits: the user opened the app again,
+  // or the browser opened an abs2kindle:// link after an SSO sign-in.
+  app.on("second-instance", (_, argv) => {
+    const url = findAppUrl(argv);
+    if (url) ssoLogin.handleUrl(url);
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
   });
 
   app.on("window-all-closed", () => {
