@@ -13,7 +13,7 @@ Versions correspond to git tags.
 - Sort your library by series. Each series gets a heading with its books in reading order, and one click selects the whole series to send. If part of the series is already on your Kindle, only the missing books are selected
 - **Not on Kindle** filter, to see what's left to send
 - Search now finds books by series name too
-- Library picker: if your server has more than one book library, choose which one to show from the sidebar. The app remembers your choice
+- Library picker: if your server has more than one library with ebooks, choose which one to show from the sidebar. The app remembers your choice
 - **Clear** button beside the number of selected books
 - **No ebook** filter, to see the audiobooks that have nothing to send to a Kindle
 - New Help tab in Settings. **Copy Diagnostics** copies your app and system versions, a few settings and the recent log, ready to paste into a problem report. Your server address, API key, sign-in tokens and book titles are left out
@@ -21,6 +21,7 @@ Versions correspond to git tags.
 
 ### Changed
 - Audiobooks with no ebook are now hidden, because they can't be sent. Comics and PDFs still show
+- The app opens a library that has ebooks, instead of whichever comes first on your server. Libraries that only hold audiobooks aren't listed
 - Book covers load as you scroll to them, so large libraries open with far less loading
 - Search waits until you stop typing before it updates the results
 
