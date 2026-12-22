@@ -119,7 +119,14 @@ Then sign in one of two ways:
 
 ### 2. Plug in your Kindle
 
-Connect it by USB, unlock it, and wait until it shows that it's connected. Click **Refresh** under **Devices** if it doesn't appear on its own. The sidebar shows its name and how many books are on it.
+Connect it by USB and unlock it. After a few seconds it appears by itself under **Devices**, with its name and how many books are on it. If it doesn't, click **Refresh**.
+
+The line under its name shows when you can unplug it:
+
+- **Safe to unplug**, with a green tick: ABS2Kindle isn't using your Kindle.
+- **Sending**, **Removing** or **Reading**, with a turning amber icon: wait until it finishes. The app reads the books on your Kindle after you connect it and after each send, to match them to your library. On Windows this can take a few minutes the first time.
+
+The status only covers ABS2Kindle. If another app, such as a file manager or Calibre, is copying to your Kindle, wait for that too.
 
 ### 3. Send books
 
@@ -211,6 +218,7 @@ For the details of the ASIN step, see [`.vscode/notes/azw3-asin-injection.md`](.
 - Make sure the Kindle is unlocked and shows that it's connected, then click **Refresh**.
 - Unplug it and plug it back in.
 - Try another USB cable or port. Some cables only charge.
+- If the sidebar says **Couldn't check for a Kindle**, the text below it gives the reason. This is a problem with the check itself, so there may still be a Kindle connected.
 - On Linux, see [How ABS2Kindle finds your Kindle](#how-abs2kindle-finds-your-kindle) below for what your desktop needs.
 
 **"Device busy" or "Dolphin may be holding the device"** (Linux)
@@ -243,11 +251,11 @@ Kindles connect over MTP, a USB file-transfer protocol. ABS2Kindle picks the rig
 
 | System | Method | What you need |
 |---|---|---|
-| Windows | Windows' built-in device support | Nothing |
+| Windows | Windows' built-in device support, or a drive letter for older Kindles | Nothing |
 | GNOME and most other Linux desktops | The desktop's own mount (GVFS, under `/run/user/<uid>/gvfs/`) | Nothing |
 | KDE Plasma | KDE's MTP service (kmtpd) and `kioclient5` | Nothing; both come with Plasma |
 | Any Linux desktop | `jmtpfs` | Install `jmtpfs`, used only if the above find nothing |
-| Older Kindles (USB drive mode) | A mounted drive under `/media`, `/run/media` or `/mnt` whose name contains "kindle" | Nothing |
+| Older Kindles on Linux (USB drive mode) | A mounted drive under `/media`, `/run/media` or `/mnt` whose name contains "kindle" | Nothing |
 
 <details>
 <summary>Installing jmtpfs</summary>
@@ -260,6 +268,8 @@ Kindles connect over MTP, a USB file-transfer protocol. ABS2Kindle picks the rig
 | NixOS | Add `jmtpfs` to `environment.systemPackages`, then `sudo nixos-rebuild switch` |
 
 </details>
+
+A Kindle is recognised by its name, by Amazon's USB ID, or by the folders on it, so a Kindle you have renamed is still found. Phones and other USB devices are ignored.
 
 On Windows the file can't be read back from the Kindle, so ABS2Kindle remembers which ASIN it wrote to each file in `kindle-asin-cache.json`, and reads ASINs from older files in the background.
 

@@ -10,9 +10,13 @@ Versions correspond to git tags.
 ## [Unreleased]
 
 ### Added
+- The app notices by itself when you plug in or remove your Kindle, so you no longer need to click **Refresh**. If the Kindle is locked, unlock it and it appears shortly after
+- A status icon under your Kindle's name shows when the app is sending, removing or reading books, and a green tick when it is safe to unplug
 - Library picker: if your server has more than one book library, choose which one to show from the sidebar. The app remembers your choice
 - **Clear** button beside the number of selected books
 - **No ebook** filter, to see the audiobooks that have nothing to send to a Kindle
+- Windows: Kindles that show up as a drive letter, which older models do, are now found
+- Windows: a Kindle you have renamed is now found
 
 ### Changed
 - Audiobooks with no ebook are now hidden, because they can't be sent. Comics and PDFs still show
@@ -20,8 +24,16 @@ Versions correspond to git tags.
 - Search waits until you stop typing before it updates the results
 
 ### Fixed
+- Linux: on older Kindles that act as a USB drive, a book now only shows as done once it is fully written to the Kindle
+- "On Kindle" badges no longer stay behind after you connect an empty Kindle
 - Removing a book from your Kindle now asks first, and warns you when the file may be your only copy
 - Your selected books stay selected when you search, sort, filter, change view or refresh your Kindle
+- Linux: ABS2Kindle no longer disappears from your app menu after the first launch when installed from the .deb, .rpm or pacman package. The hidden entry left by older versions is removed the next time you start the app
+- KDE: books with a `$` in the title, such as *The $100 Startup*, can now be removed from the Kindle
+- KDE: a book's title can no longer run commands on your computer when you remove the book
+- KDE: removing a book whose name contains `#` or `%` now removes only that book
+- Windows: when the check for a Kindle fails or gets stuck, the app now says so and gives the reason, instead of showing "No Kindle detected" or "Scanning…" forever
+- Linux: a connected phone is no longer mistaken for a Kindle
 
 ---
 

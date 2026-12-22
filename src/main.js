@@ -70,6 +70,15 @@ const {
   findJmtpfsDevices,
 } = require("./lib/kindle-detect");
 const {
+  createKindleWatcher,
+  watchForChanges,
+  linuxPresence,
+  windowsPresence,
+} = require("./lib/kindle-watch");
+const { createKindleActivity, flushToDrive } = require("./lib/kindle-activity");
+const { kioJoin, runKioclient } = require("./lib/kio");
+const { removeHiddenMenuEntry } = require("./lib/linux-menu-cleanup");
+const {
   DOLPHIN_BLOCKING_ERROR,
   CALIBRE_NOT_FOUND_ERROR,
   detectEbookFormat,
@@ -165,59 +174,6 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, "renderer/index.html"));
   mainWindow = win;
-}
-
-// ── Linux protocol handler (.desktop + socat wrapper) ────────
-function registerLinuxProtocol() {
-  if (process.platform !== "linux") return;
-  const { execSync } = require("child_process");
-  const desktopDir = path.join(os.homedir(), ".local", "share", "applications");
-  const desktopPath = path.join(desktopDir, "abs2kindle.desktop");
-  const wrapperPath = path.join(desktopDir, "abs2kindle-url-handler.sh");
-
-  // Tiny shell script: forwards the URL to the running app via the Unix socket.
-  // Uses node (always available in this app's context) to write + close cleanly.
-  const wrapperScript =
-    [
-      "#!/bin/sh",
-      `# Forwards abs2kindle:// URLs to the running ABS2Kindle instance via socket`,
-      `SOCK="${path.join(os.tmpdir(), "abs2kindle.sock")}"`,
-      `URL="$1"`,
-      `if command -v socat >/dev/null 2>&1; then`,
-      `  printf '%s' "$URL" | socat -t1 - UNIX-CONNECT:"$SOCK"`,
-      `elif command -v node >/dev/null 2>&1; then`,
-      `  node -e "const n=require('net'),c=n.createConnection('$SOCK',()=>{c.end(process.argv[1])});c.on('error',()=>{})" "$URL"`,
-      `else`,
-      `  printf '%s' "$URL" | nc -q1 -U "$SOCK" 2>/dev/null || printf '%s' "$URL" | nc -U "$SOCK"`,
-      `fi`,
-    ].join("\n") + "\n";
-
-  const desktopContents =
-    [
-      "[Desktop Entry]",
-      "Name=ABS2Kindle",
-      "Type=Application",
-      `Exec=${wrapperPath} %u`,
-      "MimeType=x-scheme-handler/abs2kindle;",
-      "NoDisplay=true",
-    ].join("\n") + "\n";
-
-  try {
-    fs.mkdirSync(desktopDir, { recursive: true });
-    fs.writeFileSync(wrapperPath, wrapperScript);
-    fs.chmodSync(wrapperPath, 0o755);
-    fs.writeFileSync(desktopPath, desktopContents);
-    execSync(
-      `xdg-mime default abs2kindle.desktop x-scheme-handler/abs2kindle`,
-      { stdio: "ignore" },
-    );
-    try {
-      execSync(`update-desktop-database ${desktopDir}`, { stdio: "ignore" });
-    } catch {}
-    console.log("Protocol handler registered via wrapper:", wrapperPath);
-  } catch (e) {
-    console.error("Failed to register protocol handler:", e.message);
-  }
 }
 
 // ── IPC: Settings ─────────────────────────────────────────────
@@ -607,8 +563,27 @@ ipcMain.handle("get-personalized", async (_, { libraryId }) => {
   }
 });
 
+// ── Kindle activity ───────────────────────────────────────────
+// Every operation on the Kindle goes through kindleActivity.run(), which
+// queues them and drives the "safe to unplug" status in the sidebar.
+const kindleActivity = createKindleActivity({
+  onChange: (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("kindle-activity", state);
+    }
+    // A Kindle pulled out during an operation is noticed here.
+    if (!state.busy) kindleWatcher.check();
+  },
+});
+
+ipcMain.handle("get-kindle-activity", async () => kindleActivity.getState());
+
 // ── IPC: Kindle detection ─────────────────────────────────────
-ipcMain.handle("detect-kindles", async () => {
+/**
+ * Scan for Kindles. Throws if a Windows scan fails.
+ * mount: false skips jmtpfs, which takes the Kindle over from the desktop.
+ */
+async function scanForKindles({ mount = true } = {}) {
   // -- Windows handling --
   if (process.platform === "win32") {
     const result = await findKindleMountsWindows();
@@ -623,8 +598,8 @@ ipcMain.handle("detect-kindles", async () => {
   if (found.length > 0) return found;
 
   // 2. KDE kmtpd D-Bus (no udev rule required)
-  const kmtpd = findKmtpdDevices();
-  if (kmtpd.length > 0) return kmtpd;
+  const kmtpd = await findKmtpdDevices();
+  if (kmtpd.length > 0 || !mount) return kmtpd;
 
   // 3. jmtpfs FUSE (non-KDE fallback)
   const { execSync } = require("child_process");
@@ -633,6 +608,37 @@ ipcMain.handle("detect-kindles", async () => {
     return findJmtpfsDevices();
   } catch {
     return [];
+  }
+}
+
+const detectKindles = (opts) =>
+  kindleActivity.run("reading", () => scanForKindles(opts));
+
+// Scans by itself when a Kindle is plugged in or removed.
+const kindleWatcher = createKindleWatcher({
+  getPresence: async () => {
+    if (process.platform === "linux") return linuxPresence();
+    if (process.platform === "win32") return windowsPresence();
+    return "";
+  },
+  detect: detectKindles,
+  isBusy: () => sendsInFlight > 0,
+  onDevices: (devices) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("kindles-changed", devices);
+    }
+  },
+});
+
+ipcMain.handle("detect-kindles", async () => {
+  try {
+    const devices = await detectKindles();
+    kindleWatcher.noteDetected(devices);
+    return devices;
+  } catch (e) {
+    console.error("Kindle detection failed:", e.message);
+    kindleWatcher.noteDetected([]);
+    return [{ name: "Kindle", error: "scan-failed", detail: e.message }];
   }
 });
 
@@ -644,7 +650,7 @@ const trackSend =
   async (...args) => {
     sendsInFlight++;
     try {
-      return await handler(...args);
+      return await kindleActivity.track("sending", () => handler(...args));
     } finally {
       sendsInFlight--;
     }
@@ -820,7 +826,13 @@ ipcMain.handle(
           const destPath = kindleDocumentsPath
             ? path.join(kindleDocumentsPath, `${safeTitle}.${outExt}`)
             : `${safeTitle}.${outExt}`;
-          await copyToKindle(azw3Path, destPath, device);
+          await kindleActivity.run("sending", async () => {
+            await copyToKindle(azw3Path, destPath, device);
+            if (kindleDocumentsPath && device?.via !== "kmtpd") {
+              await flushToDrive(destPath);
+              await flushToDrive(kindleDocumentsPath);
+            }
+          });
           // Cache ASIN for Windows MTP (no direct file read possible later)
           if (device && device.isMtpWindows && asinWritten) {
             asinCache[path.basename(destPath)] = asinWritten;
@@ -890,6 +902,9 @@ ipcMain.handle(
 
 // ──── Kindle Book Management ──────────────────────────────────
 
+// Kindle operations queue, so one that hangs must not block the rest forever.
+const WINDOWS_KINDLE_TIMEOUT_MS = 90000;
+
 /**
  * Copy a single file from a Windows MTP device to a temp directory via
  * Shell.Application CopyHere, then return the full local path of the copy.
@@ -935,9 +950,12 @@ function copyFromKindleToTemp(device, filename, tmpDir) {
  * copy to temp, read ASIN, delete, cache, and push a kindle-asin-resolved
  * event to the renderer. Runs serially — MTP is not safe for concurrent ops.
  */
+let asinRun = 0;
 async function resolveAsinBackground(filenames, device, sender) {
+  // A newer listing of the Kindle starts its own run, which replaces this one.
+  const run = ++asinRun;
   for (const filename of filenames) {
-    if (sender.isDestroyed()) return;
+    if (sender.isDestroyed() || run !== asinRun) return;
     // Skip if resolved by a concurrent call (e.g. user re-detected)
     if (asinCache[filename]) {
       sender.send("kindle-asin-resolved", {
@@ -953,7 +971,9 @@ async function resolveAsinBackground(filenames, device, sender) {
     let tmpFile = null;
     try {
       fs.mkdirSync(tmpDir, { recursive: true });
-      tmpFile = await copyFromKindleToTemp(device, filename, tmpDir);
+      tmpFile = await kindleActivity.run("reading", () =>
+        copyFromKindleToTemp(device, filename, tmpDir),
+      );
       const asin = readAsinFromAzw3(tmpFile);
       if (asin) {
         asinCache[filename] = asin;
@@ -965,6 +985,8 @@ async function resolveAsinBackground(filenames, device, sender) {
       console.warn(`resolveAsinBackground: ${filename}:`, e.message);
       if (!sender.isDestroyed())
         sender.send("kindle-asin-resolved", { filename, asin: null });
+      // Unplugged: the rest would fail one by one.
+      if (/Device not found/.test(e.message)) return;
     } finally {
       try {
         if (tmpFile && fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
@@ -974,8 +996,14 @@ async function resolveAsinBackground(filenames, device, sender) {
   }
 }
 
-ipcMain.handle("list-kindle-books", async (event, { device }) => {
-  const { execSync, spawn } = require("child_process");
+// Reading many books takes a while, so each step queues on its own and a copy
+// or delete can go in between. The whole listing still counts as "reading".
+ipcMain.handle("list-kindle-books", (event, opts) =>
+  kindleActivity.track("reading", () => listKindleBooks(event, opts)),
+);
+
+async function listKindleBooks(event, { device }) {
+  const { spawn } = require("child_process");
   const BOOK_EXTS = [".epub", ".mobi", ".azw3", ".azw", ".pdf"];
 
   // Annotate a filename with its ASIN (read from the file if path is accessible).
@@ -993,7 +1021,7 @@ ipcMain.handle("list-kindle-books", async (event, { device }) => {
   const annotateViaKio = (filename, kioDocumentsUri) => {
     if (!/\.(azw3|mobi|azw)$/i.test(filename))
       return Promise.resolve({ filename, asin: null });
-    const kioUri = `${kioDocumentsUri}/${filename}`;
+    const kioUri = kioJoin(kioDocumentsUri, filename);
     return new Promise((resolve) => {
       const chunks = [];
       let total = 0;
@@ -1041,10 +1069,11 @@ ipcMain.handle("list-kindle-books", async (event, { device }) => {
           }
         }
       `;
-      return await new Promise((resolve) => {
+      const list = () => new Promise((resolve) => {
         execFile(
           "powershell",
           ["-NoProfile", "-NonInteractive", "-Command", script],
+          { timeout: WINDOWS_KINDLE_TIMEOUT_MS },
           (err, stdout) => {
             if (err) return resolve({ ok: false, error: err.message });
             const files = stdout
@@ -1077,12 +1106,12 @@ ipcMain.handle("list-kindle-books", async (event, { device }) => {
           },
         );
       });
+      return await kindleActivity.run("reading", list);
     }
 
     if (device.via === "kmtpd") {
-      const lsOut = execSync(
-        `kioclient5 --noninteractive ls "${device.kioDocumentsUri}"`,
-        { encoding: "utf8", timeout: 8000 },
+      const lsOut = await kindleActivity.run("reading", () =>
+        runKioclient(["ls", device.kioDocumentsUri], { timeout: 8000 }),
       );
       const filenames = lsOut
         .split("\n")
@@ -1092,27 +1121,36 @@ ipcMain.handle("list-kindle-books", async (event, { device }) => {
       // kioclient5 calls against the same device corrupt each other's responses.
       const files = [];
       for (const filename of filenames) {
-        files.push(await annotateViaKio(filename, device.kioDocumentsUri));
+        files.push(
+          await kindleActivity.run("reading", () =>
+            annotateViaKio(filename, device.kioDocumentsUri),
+          ),
+        );
       }
       return { ok: true, files };
     } else {
       // Direct filesystem access (GVFS / USB) — read ASIN from each AZW3/MOBI.
-      const files = fs
-        .readdirSync(device.documentsPath)
-        .filter((f) => BOOK_EXTS.some((ext) => f.toLowerCase().endsWith(ext)))
-        .map((filename) => annotate(filename, device.documentsPath));
+      const files = await kindleActivity.run("reading", () =>
+        fs
+          .readdirSync(device.documentsPath)
+          .filter((f) => BOOK_EXTS.some((ext) => f.toLowerCase().endsWith(ext)))
+          .map((filename) => annotate(filename, device.documentsPath)),
+      );
       return { ok: true, files };
     }
   } catch (e) {
     return { ok: false, error: e.message };
   }
-});
+}
 
-ipcMain.handle("delete-kindle-book", async (_, { device, filename }) => {
-  const { execSync } = require("child_process");
+ipcMain.handle("delete-kindle-book", (_, opts) =>
+  kindleActivity.run("removing", () => deleteKindleBook(opts)),
+);
 
+async function deleteKindleBook({ device, filename }) {
   // Reject path traversal attempts
   if (
+    !filename ||
     filename.includes("/") ||
     filename.includes("\\") ||
     filename.includes("..")
@@ -1144,6 +1182,7 @@ ipcMain.handle("delete-kindle-book", async (_, { device, filename }) => {
         execFile(
           "powershell",
           ["-NoProfile", "-NonInteractive", "-Command", script],
+          { timeout: WINDOWS_KINDLE_TIMEOUT_MS },
           (err, stdout, stderr) => {
             if (err)
               return resolve({ ok: false, error: stderr || err.message });
@@ -1161,20 +1200,19 @@ ipcMain.handle("delete-kindle-book", async (_, { device, filename }) => {
     }
 
     if (device.via === "kmtpd") {
-      const kioUri = `${device.kioDocumentsUri}/${filename}`;
-      execSync(`kioclient5 --noninteractive remove "${kioUri}"`, {
-        encoding: "utf8",
+      await runKioclient(["remove", kioJoin(device.kioDocumentsUri, filename)], {
         timeout: 10000,
       });
     } else {
       const filePath = path.join(device.documentsPath, filename);
       fs.unlinkSync(filePath);
+      await flushToDrive(device.documentsPath);
     }
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.message };
   }
-});
+}
 
 // ── IPC: Updates ──────────────────────────────────────────────
 const { createUpdater } = require("./lib/updater");
@@ -1224,10 +1262,11 @@ if (!gotLock) {
   app.quit();
 } else {
   app.whenReady().then(() => {
-    registerLinuxProtocol();
+    removeHiddenMenuEntry(os.homedir());
     loadSettings();
     auth.schedule();
     createWindow();
+    watchForChanges(mainWindow, () => kindleWatcher.check());
     getUpdater().start();
     // Probe for Calibre once the renderer is ready and push the result so
     // it can show a banner immediately on startup without waiting for a transfer.

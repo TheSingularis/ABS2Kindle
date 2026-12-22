@@ -272,6 +272,29 @@ body {
     margin-top: 2px;
 }
 
+/* Whether the app is using the Kindle: in the sidebar and the send dialog */
+.kindle-status {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--text2);
+}
+
+.kindle-status svg.icon {
+    width: 12px;
+    height: 12px;
+    color: #22c55e;
+}
+
+.kindle-status.busy svg.icon {
+    color: var(--accent);
+}
+
+.device-entry .kindle-status {
+    margin-top: 4px;
+}
+
 /* Global icon sizing ─────────────────────────────────────── */
 svg.icon {
     width: 1em;
@@ -1555,7 +1578,8 @@ button.secondary:hover {
 /* Footer with close button */
 #transfer-footer {
     display: flex;
-    justify-content: flex-end;
+    align-items: center;
+    justify-content: space-between;
     border-top: 1px solid var(--border);
     padding-top: 12px;
     margin-top: -4px;

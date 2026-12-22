@@ -70,7 +70,7 @@ function createKindleActivity({ onChange = () => {}, idleDelayMs = 800 } = {}) {
 }
 
 /**
- * Wait until a file copied to a USB drive is on the drive. Linux reports a
+ * Wait until a changed file or folder on a USB drive is on the drive. Linux reports a
  * copy as finished while the data can still be in memory, so unplugging then
  * would damage the book. FUSE mounts are skipped: they send the file to the
  * Kindle when it is closed, and opening it again could download it.
@@ -81,7 +81,8 @@ async function flushToDrive(filePath) {
   try {
     const { type } = await fs.promises.statfs(filePath);
     if (process.platform === "linux" && type === FUSE_SUPER_MAGIC) return false;
-    handle = await fs.promises.open(filePath, "r+");
+    const isDir = (await fs.promises.stat(filePath)).isDirectory();
+    handle = await fs.promises.open(filePath, isDir ? "r" : "r+");
     await handle.sync();
     return true;
   } catch (_) {

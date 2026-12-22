@@ -152,17 +152,82 @@ let selectedKindle = null;
 let kindleBookStems = new Set();
 // Cleanup fn for the current background ASIN resolution listener.
 let cancelAsinListener = null;
+// Goes up with each book list load, so an older one that finishes late is ignored.
+let kindleLoadId = 0;
 
 // Shared sanitizer — matches the filename sanitization used during send.
 const sanitizeTitle = (s) => s.replace(/[<>:"/\\|?*]/g, "_");
 
 async function refreshKindles() {
   const list = document.getElementById("device-list");
-  list.innerHTML = '<div class="no-device">Scanning…</div>';
+  // A Kindle already in the list stays there, with its status, while scanning.
+  if (!list.querySelector(".device-entry")) {
+    list.innerHTML = '<div class="no-device">Scanning…</div>';
+  }
   detectedKindles = await window.api.detectKindles();
   console.log("Detected Kindles:", detectedKindles);
   renderKindleSidebar();
 }
+
+// Tells devices apart between scans, which return new objects each time.
+const kindleKey = (d) =>
+  [d.name, d.storageName, d.documentsPath, d.error].join("|");
+
+// The main process noticed a Kindle being plugged in or removed.
+function handleKindlesChanged(devices) {
+  const before = detectedKindles.map(kindleKey).join("\n");
+  if (before === devices.map(kindleKey).join("\n")) return;
+
+  // "Remove this book?" can't be answered once its Kindle is gone.
+  document.getElementById("btn-confirm-cancel").click();
+  detectedKindles = devices;
+  renderKindleSidebar();
+
+  if (currentView !== "kindle") return;
+  if (selectedKindle) {
+    showKindleHeading(selectedKindle);
+  } else {
+    document.getElementById("kindle-book-list").innerHTML =
+      '<div class="empty-state">Your Kindle is no longer connected.</div>';
+  }
+}
+
+window.api.onKindlesChanged(handleKindlesChanged);
+
+// ── Kindle status ─────────────────────────────────────────────
+// Shows whether the app is using the Kindle, so you know when to unplug it.
+let kindleActivity = { busy: false, kind: null };
+
+const KINDLE_ACTIVITY_LABELS = {
+  sending: "Sending, don't unplug",
+  removing: "Removing, don't unplug",
+  reading: "Reading, don't unplug",
+};
+
+function renderKindleStatus() {
+  const { busy, kind } = kindleActivity;
+  document.querySelectorAll(".kindle-status").forEach((el) => {
+    el.classList.toggle("busy", busy);
+    el.title = busy
+      ? "ABS2Kindle is using your Kindle"
+      : "ABS2Kindle isn't using your Kindle";
+    const svg = icon(busy ? "refresh" : "check-circle");
+    if (busy) svg.classList.add("txfer-icon-spin");
+    el.replaceChildren(
+      svg,
+      busy ? KINDLE_ACTIVITY_LABELS[kind] : "Safe to unplug",
+    );
+  });
+}
+
+window.api.onKindleActivity((state) => {
+  kindleActivity = state;
+  renderKindleStatus();
+});
+window.api.getKindleActivity().then((state) => {
+  kindleActivity = state;
+  renderKindleStatus();
+});
 
 function renderKindleSidebar() {
   const list = document.getElementById("device-list");
@@ -170,6 +235,7 @@ function renderKindleSidebar() {
   if (detectedKindles.length === 0) {
     list.innerHTML = '<div class="no-device">No Kindle detected</div>';
     selectedKindle = null;
+    kindleLoadId++; // drop a book list that is still loading
     kindleBookStems.clear();
     applyFilters();
     updateBottomBar();
@@ -189,13 +255,36 @@ function renderKindleSidebar() {
     return;
   }
 
+  // The scan itself failed, so there may be a Kindle we can't see
+  const failedEntry = detectedKindles.find((d) => d.error === "scan-failed");
+  if (failedEntry) {
+    list.innerHTML = `
+      <div class="no-device device-busy">
+        ${iconHtml("alert")} <strong>Couldn't check for a Kindle</strong><br>
+        <span class="device-busy-hint"></span>
+      </div>`;
+    list.querySelector(".device-busy-hint").textContent =
+      `${failedEntry.detail} Unplug the Kindle, plug it back in, then refresh.`;
+    selectedKindle = null;
+    updateBottomBar();
+    return;
+  }
+
+  // Keep the chosen Kindle if it is still there, otherwise pick the first.
+  const wantedKey = selectedKindle && kindleKey(selectedKindle);
+  const selectedIndex = Math.max(
+    0,
+    detectedKindles.findIndex((d) => kindleKey(d) === wantedKey),
+  );
+
   list.innerHTML = "";
   detectedKindles.forEach((device, i) => {
     const el = document.createElement("div");
-    el.className = "device-entry" + (i === 0 ? " selected" : "");
+    el.className = "device-entry" + (i === selectedIndex ? " selected" : "");
     el.innerHTML = `
       <div class="device-name">${iconHtml("smartphone")} ${device.name}</div>
       <div class="device-sub">${device.bookCount} book${device.bookCount !== 1 ? "s" : ""} on device</div>
+      <div class="kindle-status"></div>
     `;
     el.addEventListener("click", () => {
       document
@@ -208,8 +297,7 @@ function renderKindleSidebar() {
     });
     list.appendChild(el);
 
-    // Auto-select first device found
-    if (i === 0) {
+    if (i === selectedIndex) {
       selectedKindle = device;
       // Load Kindle books in the background immediately so on-Kindle badges
       // are accurate as soon as the device is detected, without waiting for
@@ -218,6 +306,7 @@ function renderKindleSidebar() {
     }
   });
 
+  renderKindleStatus();
   updateBottomBar();
 }
 
@@ -229,15 +318,20 @@ document
 refreshKindles();
 
 // ── Kindle Device View ────────────────────────────────────────
-async function openKindleView(device) {
+function showKindleHeading(device) {
   document.getElementById("kindle-view-title").textContent = device.name;
   document.getElementById("kindle-view-subtitle").textContent =
     device.storageName ? device.storageName : "";
+}
+
+async function openKindleView(device) {
+  showKindleHeading(device);
   showView("kindle");
   await loadKindleBooks(device);
 }
 
 async function loadKindleBooks(device) {
+  const loadId = ++kindleLoadId;
   const listEl = document.getElementById("kindle-book-list");
   listEl.innerHTML = '<div class="empty-state">Loading books…</div>';
 
@@ -248,6 +342,7 @@ async function loadKindleBooks(device) {
   }
 
   const result = await window.api.listKindleBooks({ device });
+  if (loadId !== kindleLoadId) return;
 
   if (!result.ok) {
     listEl.innerHTML = `<div class="empty-state">Error: ${result.error}</div>`;
@@ -255,6 +350,8 @@ async function loadKindleBooks(device) {
   }
 
   if (result.files.length === 0) {
+    kindleBookStems.clear();
+    applyFilters();
     listEl.innerHTML =
       '<div class="empty-state">No books on this Kindle.</div>';
     return;

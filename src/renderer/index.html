@@ -52,6 +52,11 @@
             <symbol id="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="20 6 9 17 4 12" />
             </symbol>
+            <!-- check-circle / safe to unplug -->
+            <symbol id="icon-check-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                <polyline points="22 4 12 14.01 9 11.01" />
+            </symbol>
             <!-- x / error -->
             <symbol id="icon-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="18" y1="6" x2="6" y2="18" />
@@ -396,6 +401,7 @@
                 <div id="transfer-book-list"></div>
                 <!-- Close button — only visible when all done -->
                 <div id="transfer-footer" class="hidden">
+                    <div class="kindle-status"></div>
                     <button id="btn-transfer-close">Done</button>
                 </div>
             </div>
