@@ -33,12 +33,15 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 
 | Path | What it does |
 | --- | --- |
-| `src/main.js` | Main process: window, every IPC handler, Calibre detection, OIDC sign-in, the send pipeline, Kindle book listing and deletion, Windows ASIN cache, Linux protocol handler |
+| `src/main.js` | Main process: window, every IPC handler, Calibre detection, OIDC sign-in, the send pipeline, Kindle book listing and deletion, Windows ASIN cache |
 | `src/preload.js` | `contextBridge` exposes `window.api` to the renderer. Every new IPC channel needs an entry here |
 | `src/lib/settings.js` | `settingsStore` (one shared object), `loadSettings()`, `saveSettings()` (merge then write) |
 | `src/lib/auth.js` | `createAuth()`: picks the token for each ABS call (`withToken`), renews SSO access tokens and retries once on 401 |
 | `src/lib/abs-client.js` | `absRequest()` (GET `/api/<endpoint>` with Bearer token, JSON) and `downloadFile()` |
-| `src/lib/kindle-detect.js` | Finds Kindles: GVFS/USB mounts, KDE kmtpd over D-Bus, jmtpfs, Windows Shell.Application |
+| `src/lib/kindle-detect.js` | Finds Kindles: GVFS/USB mounts, KDE kmtpd over D-Bus, jmtpfs, Windows drive letters and Shell.Application |
+| `src/lib/kindle-identify.js` | `identifyDevice()`: tells a Kindle from a phone by name, USB vendor ID, then folders |
+| `src/lib/kio.js` | `runKioclient()` (async, no shell) and `kioJoin()`, which escapes names for kio URLs |
+| `src/lib/linux-menu-cleanup.js` | Removes the hidden menu entry written by v0.2.5 and older |
 | `src/lib/kindle-transfer.js` | Format sniffing, `ebook-convert`, ASIN read/write in EXTH 113, `copyToKindle()` for each device type |
 | `src/lib/updater.js` | Updates: `runVelopackStartup()` (first line of `main.js`) and `createUpdater()` |
 | `src/lib/legacy-install.js` | `removeOldWindowsInstall()`: Velopack's after-install hook runs the old NSIS uninstaller, so the new installer replaces an old install |
@@ -48,7 +51,7 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
 | `src/renderer/series.js` | Series grouping and ordering for the grid, with no DOM so `test/series.test.js` can load it. Loaded before `app.js` |
-| `test/` | `comic.test.js`, `series.test.js`, `auth.test.js`, `updater.test.js`, `legacy-install.test.js` and `log.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `test/` | `comic.test.js`, `series.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `updater.test.js`, `legacy-install.test.js` and `log.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/release-notes.js` | Release body for a tag: its CHANGELOG block plus install notes. `release.yml` uses it and names the release `ABS2Kindle vX.Y.Z (Patch release)` |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
@@ -77,7 +80,7 @@ Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS
 - Cover images load from `/api/items/<id>/cover?token=<authToken>` in the renderer.
 - All requests use `rejectUnauthorized: false` so self-signed ABS servers work.
 
-`registerLinuxProtocol()` writes a `.desktop` file and wrapper script for `abs2kindle://` URLs that forward to a Unix socket, but nothing listens on that socket yet. Sign-in doesn't depend on it.
+Sign-in catches the `abs2kindle://callback` redirect inside its own window, so no system URL handler is needed. Don't register one: v0.2.5 and older wrote a hidden `~/.local/share/applications/abs2kindle.desktop`, which hid the packages' real menu entry of the same name. `removeHiddenMenuEntry()` deletes it at start-up.
 
 ## Send pipeline (`send-to-kindle`)
 
@@ -124,15 +127,19 @@ Releases ship two kinds of package:
 | Platform | Method | Device object |
 | --- | --- | --- |
 | Windows | PowerShell + `Shell.Application` COM | `{ name, deviceName, storageName, isMtpWindows: true, documentsPath: null, bookCount }` |
+| Windows (drive letter) | Removable drives, same PowerShell script | `{ name, path, documentsPath, bookCount }` |
 | Linux 1 | GVFS FUSE under `/run/user/<uid>/gvfs/`, or USB mass storage | `{ name, path, documentsPath, bookCount }` |
 | Linux 2 | KDE kmtpd over D-Bus (`org.kde.kiod6`), files via `kioclient5` | `{ name, storageName, documentsPath, kioDocumentsUri, bookCount, via: "kmtpd" }` |
 | Linux 3 | `jmtpfs` FUSE mount, if installed | as Linux 1 |
 
+- Never drop a device just because it can't be identified. `identifyDevice()` returns `other` only on evidence: a USB vendor other than Amazon (`1949`), or an `Android` / `DCIM` folder. `unknown` devices are kept and listed last, because the app selects the first one.
+- A failed Windows scan returns `[{ name, error: "scan-failed", detail }]`, which the sidebar shows. No Kindle is `[]`.
+- Build every kio URL with `kioJoin()`. `kioclient5` parses its arguments as URLs, so an unescaped `#1 Book.azw3` points at the whole `documents` folder.
 - Never kill `kiod6`: it owns the USB MTP connection on KDE.
 - kmtpd handles one operation at a time; run `kioclient5` calls one after another.
 - Windows: every string put into a PowerShell script must escape single quotes (`s.replace(/'/g, "''")`). Windows MTP can't read files in place, so ASINs are cached after each send and resolved in the background (`kindle-asin-resolved` events).
 - `delete-kindle-book` rejects filenames containing `/`, `\` or `..`. Keep that check.
-- Some older code builds shell strings for `execSync` (`kioclient5`, `which`). For new code, use `execFile` / `spawn` with an argument array.
+- Never build shell strings from names or paths. Use `execFile` / `spawn` with an argument array.
 
 ## Renderer
 
