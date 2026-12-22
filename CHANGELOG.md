@@ -11,6 +11,8 @@ Versions correspond to git tags.
 
 ### Added
 - New Calibre tab in Settings: if ABS2Kindle can't find Calibre by itself, such as a portable copy or an unusual install folder, enter where it is. Leave it empty and Calibre is found automatically, as before
+- New Help tab in Settings. **Copy Diagnostics** copies your app and system versions, a few settings and the recent log, ready to paste into a problem report. Your server address, API key, sign-in tokens and book titles are left out
+- ABS2Kindle now keeps a small log of what it does, so problems can be traced after they happen. It never grows past about 1 MB, and **Open Log Folder** on the Help tab shows you where it is
 
 ---
 

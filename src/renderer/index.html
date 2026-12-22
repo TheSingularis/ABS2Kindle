@@ -242,6 +242,7 @@
                             <button class="settings-tab" role="tab" data-tab="calibre" aria-selected="false">Calibre</button>
                             <button class="settings-tab" role="tab" data-tab="comics" aria-selected="false">Comics</button>
                             <button class="settings-tab" role="tab" data-tab="updates" aria-selected="false">Updates</button>
+                            <button class="settings-tab" role="tab" data-tab="help" aria-selected="false">Help</button>
                         </div>
 
                         <div id="settings-form">
@@ -372,6 +373,21 @@
                                 </a>
                             </div>
                             <span id="update-status" class="settings-hint"></span>
+                          </div>
+
+                          <!-- Help -->
+                          <div class="settings-panel hidden" id="settings-panel-help" role="tabpanel">
+                            <p class="settings-hint">If something goes wrong, click Copy Diagnostics and paste the result into your report. It has your app and system versions, a few settings and the recent log. Your server address, API key, sign-in tokens and book titles are left out.</p>
+
+                            <div class="form-row">
+                                <button id="btn-copy-diagnostics">Copy Diagnostics</button>
+                                <button id="btn-open-log" class="secondary">Open Log Folder</button>
+                                <a class="update-link" href="https://github.com/TheSingularis/ABS2Kindle/issues/new" target="_blank">
+                                    Report a problem on GitHub
+                                    <svg class="icon" style="width:11px;height:11px;vertical-align:-1px"><use href="#icon-external-link" /></svg>
+                                </a>
+                            </div>
+                            <span id="diagnostics-status" class="settings-hint" role="status"></span>
                           </div>
 
                         </div>

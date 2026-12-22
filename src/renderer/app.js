@@ -73,7 +73,7 @@ document.getElementById("nav-settings").addEventListener("click", () => {
 });
 
 // ── Settings tabs ─────────────────────────────────────────────
-// Server, Comics and Updates each have a tab; the last one picked stays
+// Server, Comics, Updates and Help each have a tab; the last one picked stays
 // open when Settings is shown again.
 function showSettingsTab(name) {
   document.querySelectorAll(".settings-tab").forEach((tab) => {
@@ -1490,7 +1490,36 @@ async function initUpdates() {
   renderUpdateState(await window.api.getUpdateState());
 }
 
+// ── Help: diagnostics ───────────────────────────────────────
+function initDiagnostics() {
+  const status = document.getElementById("diagnostics-status");
+  const copyBtn = document.getElementById("btn-copy-diagnostics");
+  const show = (text, ok) => {
+    status.textContent = text;
+    status.className = ok ? "settings-hint ok" : "settings-hint";
+  };
+
+  copyBtn.addEventListener("click", async () => {
+    copyBtn.disabled = true;
+    show("Collecting diagnostics…", false);
+    try {
+      await window.api.copyDiagnostics();
+      show("Copied. Read it through, then paste it into your report.", true);
+    } catch {
+      show("Couldn't copy the diagnostics. Use Open Log Folder instead.", false);
+    } finally {
+      copyBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("btn-open-log").addEventListener("click", async () => {
+    const res = await window.api.openLogFolder();
+    show(res.ok ? "" : `Couldn't open the log folder: ${res.error}`, false);
+  });
+}
+
 window.addEventListener("DOMContentLoaded", async () => {
+  initDiagnostics();
   await initSettings();
   loadSettingsIntoForm();
   initUpdates();
