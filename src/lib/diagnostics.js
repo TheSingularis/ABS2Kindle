@@ -70,6 +70,7 @@ async function buildDiagnostics({ version, updateMode, settings, ebookConvert, k
     `Calibre: ${calibre || "not found"}`,
     `KCC: ${kccFound ? "found" : "not found"}`,
     `Comics: converter ${settings.comicConverter || "auto"}, model ${settings.kccProfile || "KPW5"}, manga ${settings.comicManga ? "on" : "off"}, colour ${settings.comicColor ? "on" : "off"}`,
+    `Send to KOReader: ${settings.koreaderMode ? "on" : "off"}, ${settings.koreaderFolder ? "folder set" : "KOReader's home folder"}`,
     `Automatic updates: ${settings.autoCheckUpdates === false ? "off" : "on"}`,
     `Last Kindle scan: ${kindles}`,
   ];
@@ -99,7 +100,7 @@ function describeKindles(result) {
   return devices
     .map((d) => {
       const via = d.isMtpWindows ? "Windows MTP" : d.via || "mounted folder";
-      return `Kindle via ${via}, ${d.error ? `error: ${d.error}` : `${d.bookCount ?? 0} books`}`;
+      return `Kindle via ${via}, ${d.error ? `error: ${d.error}` : `${d.bookCount ?? 0} books`}${d.koreader ? ", has KOReader" : ""}${d.folderError ? ", KOReader folder not found" : ""}`;
     })
     .join("; ");
 }

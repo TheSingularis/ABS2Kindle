@@ -24,13 +24,14 @@ function iconHtml(id) {
 // ── Confirm dialog ────────────────────────────────────────────
 // Asks a yes/no question in the app's own style. Resolves to true only when
 // the confirm button is pressed; Cancel, Escape and a click outside are "no".
-function confirmDialog({ title, body, confirmLabel }) {
+function confirmDialog({ title, body, confirmLabel, cancelLabel = "Cancel" }) {
   const overlay = document.getElementById("confirm-overlay");
   const okBtn = document.getElementById("btn-confirm-ok");
   const cancelBtn = document.getElementById("btn-confirm-cancel");
   document.getElementById("confirm-title").textContent = title;
   document.getElementById("confirm-body").textContent = body;
   okBtn.textContent = confirmLabel;
+  cancelBtn.textContent = cancelLabel;
 
   const previousFocus = document.activeElement;
   overlay.classList.remove("hidden");
@@ -119,7 +120,7 @@ document.getElementById("nav-settings").addEventListener("click", () => {
 });
 
 // ── Settings tabs ─────────────────────────────────────────────
-// Server, Comics, Updates and Help each have a tab; the last one picked stays
+// Server, Comics, KOReader, Updates and Help each have a tab; the last one picked stays
 // open when Settings is shown again.
 function showSettingsTab(name) {
   document.querySelectorAll(".settings-tab").forEach((tab) => {
@@ -162,6 +163,15 @@ async function refreshKindles() {
   detectedKindles = await window.api.detectKindles();
   console.log("Detected Kindles:", detectedKindles);
   renderKindleSidebar();
+  renderKoreaderStatus();
+  offerKoreader();
+}
+
+// What the sidebar says under a Kindle's name.
+function deviceSummary(device) {
+  if (device.folderError) return "KOReader folder not found";
+  const books = `${device.bookCount} book${device.bookCount !== 1 ? "s" : ""}`;
+  return device.koreaderFolder ? `${books} for KOReader` : `${books} on device`;
 }
 
 function renderKindleSidebar() {
@@ -210,7 +220,7 @@ function renderKindleSidebar() {
     el.className = "device-entry" + (i === 0 ? " selected" : "");
     el.innerHTML = `
       <div class="device-name">${iconHtml("smartphone")} ${device.name}</div>
-      <div class="device-sub">${device.bookCount} book${device.bookCount !== 1 ? "s" : ""} on device</div>
+      <div class="device-sub">${deviceSummary(device)}</div>
     `;
     el.addEventListener("click", () => {
       document
@@ -243,11 +253,82 @@ document
 // Auto-detect on load
 refreshKindles();
 
+// ── KOReader ──────────────────────────────────────────────────
+// A Kindle with KOReader on it is jailbroken. The first time one is seen, ask
+// whether books should go to KOReader; the answer is saved either way.
+let koreaderOffered = false;
+
+async function offerKoreader() {
+  if (koreaderOffered || !selectedKindle?.koreader) return;
+  const { koreaderMode } = await window.api.getSettings();
+  if (koreaderMode !== undefined) return;
+  // Don't cover another question or a send; the next scan asks again.
+  const busy = ["confirm-overlay", "transfer-overlay"].some(
+    (id) => !document.getElementById(id).classList.contains("hidden"),
+  );
+  if (busy || koreaderOffered) return;
+  koreaderOffered = true;
+  const useKoreader = await confirmDialog({
+    title: "This Kindle has KOReader. Send books there?",
+    body:
+      "Books would go to the folder KOReader opens, in their original format, without conversion. " +
+      "The Kindle's own library doesn't show EPUBs or comics sent this way. " +
+      "You can change this at any time in Settings, on the KOReader tab.",
+    confirmLabel: "Send to KOReader",
+    cancelLabel: "Keep Kindle Format",
+  });
+  await saveKoreaderSettings({ koreaderMode: useKoreader });
+}
+
+async function saveKoreaderSettings(data) {
+  await window.api.saveSettings(data);
+  Object.assign(settingsForRenderer, data);
+  document.getElementById("chk-koreader").checked = !!settingsForRenderer.koreaderMode;
+  // The scan is what points each Kindle at the right folder.
+  await refreshKindles();
+}
+
+function renderKoreaderStatus() {
+  const el = document.getElementById("koreader-status");
+  const device = detectedKindles.find((d) => d.koreader);
+  el.className = "settings-hint";
+  if (!device) {
+    el.textContent = detectedKindles.some((d) => !d.error)
+      ? "KOReader wasn't found on the connected Kindle, so it gets books in Kindle format."
+      : "Connect your Kindle to check for KOReader.";
+  } else if (device.folderError) {
+    el.textContent = device.folderError;
+    el.classList.add("err");
+  } else if (device.koreaderFolder) {
+    el.textContent = `KOReader found. Books go to the folder “${device.koreaderFolder.join("/")}”.`;
+    el.classList.add("ok");
+  } else {
+    el.textContent = "KOReader found. Books go to the Kindle's own library.";
+  }
+}
+
+function initKoreaderSettings() {
+  const chk = document.getElementById("chk-koreader");
+  const folder = document.getElementById("input-koreader-folder");
+  chk.checked = !!settingsForRenderer.koreaderMode;
+  folder.value = settingsForRenderer.koreaderFolder || "";
+  chk.addEventListener("change", () => saveKoreaderSettings({ koreaderMode: chk.checked }));
+  // On change, not on input: each save scans the Kindle again.
+  folder.addEventListener("change", () =>
+    saveKoreaderSettings({ koreaderFolder: folder.value.trim() }),
+  );
+}
+
 // ── Kindle Device View ────────────────────────────────────────
 async function openKindleView(device) {
   document.getElementById("kindle-view-title").textContent = device.name;
   document.getElementById("kindle-view-subtitle").textContent =
-    device.storageName ? device.storageName : "";
+    [
+      device.storageName,
+      device.koreaderFolder?.length && `KOReader folder: ${device.koreaderFolder.join("/")}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   showView("kindle");
   await loadKindleBooks(device);
 }
@@ -389,7 +470,7 @@ async function loadKindleBooks(device) {
         document
           .querySelectorAll(".device-entry.selected .device-sub")
           .forEach((el) => {
-            el.textContent = `${device.bookCount} book${device.bookCount !== 1 ? "s" : ""} on device`;
+            el.textContent = deviceSummary(device);
           });
       } else {
         removeBtn.disabled = false;
@@ -1685,6 +1766,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   initDiagnostics();
   await initSettings();
   loadSettingsIntoForm();
+  initKoreaderSettings();
   initUpdates();
   // An expired SSO session still loads, so the library shows why it can't.
   const hasSsoSession =
@@ -1743,10 +1825,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   // calibre-status once the renderer is ready. We also re-check on demand
   // when the user navigates to Settings (covers the "just installed" case).
   function setCalibreBanner(found, downloadUrl) {
-    document
-      .getElementById("calibre-banner")
-      .classList.toggle("hidden", found);
-    setConfigWarning("calibre", !found);
+    // KOReader gets books as they are, so Calibre isn't needed for it.
+    const fine = found || !!settingsForRenderer.koreaderMode;
+    document.getElementById("calibre-banner").classList.toggle("hidden", fine);
+    setConfigWarning("calibre", !fine);
     if (downloadUrl) {
       document.getElementById("calibre-banner-link").href = downloadUrl;
     }

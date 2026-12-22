@@ -98,6 +98,7 @@ test("EPUB/MOBI path is unchanged from the baseline branch", { skip, timeout: 60
       },
     ],
     ["EPUB to a Windows MTP Kindle (ASIN cache)", { item: bookItem({ id: "w1", title: "Win Book" }), files: { [URL_PRIMARY("w1")]: fx("book.epub") }, device: winDevice }],
+    ["EPUB to a Kindle that has KOReader, with KOReader mode off", { item: bookItem({ id: "kr0", title: "Kr Off" }), files: { [URL_PRIMARY("kr0")]: fx("book.epub") }, device: { name: "Kindle", koreader: true } }],
     ["Unrecognised file", { item: bookItem({ id: "u1" }), files: { [URL_PRIMARY("u1")]: fx("junk.bin") } }],
     ["Download failure", { item: bookItem({ id: "d1" }), files: {} }],
   ];
@@ -281,5 +282,50 @@ require("fs").writeFileSync(require("path").join(out, title + ".mobi"), "KCC:" +
   await t.test("no temp files are left behind", () => {
     const left = fs.readdirSync(os.tmpdir()).filter((n) => /^abs2k_(c\d|k\d|p\d|kcc_)/.test(n));
     assert.deepEqual(left, []);
+  });
+});
+
+// ── Part 3: KOReader ─────────────────────────────────────────────
+
+test("KOReader gets books in their own format", { timeout: 300_000 }, async (t) => {
+  const app = h.loadApp(ROOT);
+  const device = { name: "Kindle", koreader: true, koreaderFolder: ["books"] };
+  h.makeEpub(fx("kr.epub"));
+  h.makeCbz(fx("kr.cbz"), 2);
+  h.makePdf(fx("kr.pdf"));
+  // Only the marker that detectEbookFormat() looks for.
+  fs.writeFileSync(fx("kr.azw3"), Buffer.concat([Buffer.alloc(60), Buffer.from("BOOKMOBI")]));
+
+  for (const [ext, sentAs] of [["epub", "epub"], ["azw3", "azw"], ["cbz", "cbz"], ["pdf", "pdf"]]) {
+    await t.test(`${ext} is sent unchanged as .${sentAs}`, async () => {
+      const id = `kr_${ext}`;
+      const item = bookItem({ id, ext: `.${ext}`, title: `Book ${ext}` });
+      const r = await app.send({ item, files: { [URL_PRIMARY(id)]: fx(`kr.${ext}`) }, device });
+      assert.deepEqual(r.events.map((e) => e.status), ["downloading", "copying", "done"]);
+      assert.equal(path.basename(r.copies[0].dest), `Book ${ext}.${sentAs}`);
+      assert.deepEqual(fs.readFileSync(r.copies[0].out), fs.readFileSync(fx(`kr.${ext}`)));
+    });
+  }
+
+  await t.test("a missing folder stops the send, with the reason", async () => {
+    const item = bookItem({ id: "kr_bad" });
+    const r = await app.send({ item, files: {}, device: { ...device, folderError: "No such folder" } });
+    assert.equal(r.results[0].ok, false);
+    assert.equal(r.events.at(-1).error, "No such folder");
+    assert.deepEqual(r.downloads, []);
+  });
+
+  await t.test("CB7 is converted, and named so KOReader opens it", { skip: skip || (h.hasCommand("7z") ? false : "7z not installed") }, async () => {
+    fs.mkdirSync(fx("krpages"), { recursive: true });
+    fs.writeFileSync(fx("krpages/p1.png"), h.makePng(600, 900, 1));
+    execFileSync("7z", ["a", "-bd", "-y", fx("kr.cb7"), fx("krpages") + "/*"], { stdio: "ignore" });
+    const item = bookItem({ id: "kr_cb7", ext: ".cb7", title: "Seven" });
+    const r = await app.send({ item, files: { [URL_PRIMARY("kr_cb7")]: fx("kr.cb7") }, device });
+    assert.equal(r.results[0].ok, true, JSON.stringify(r.events));
+    assert.equal(path.basename(r.copies[0].dest), "Seven.azw");
+  });
+
+  await t.test("no temp files are left behind", () => {
+    assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((n) => /^abs2k_kr_/.test(n)), []);
   });
 });

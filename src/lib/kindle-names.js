@@ -35,7 +35,14 @@ function buildStem(title, author, attempt) {
 
 const deviceKey = (device, documentsPath) =>
   device
-    ? [device.deviceName || device.name, device.storageName].filter(Boolean).join("/")
+    ? [
+        device.deviceName || device.name,
+        device.storageName,
+        // KOReader's folder has its own files; "documents" is the usual one.
+        device.koreaderFolder?.join("/").replace(/^documents$/, ""),
+      ]
+        .filter(Boolean)
+        .join("/")
     : String(documentsPath);
 
 // Kindle storage ignores case, so "a.azw3" and "A.azw3" are one file.

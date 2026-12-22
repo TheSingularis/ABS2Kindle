@@ -13,6 +13,7 @@ Versions correspond to git tags.
 - Windows: Kindles that show up as a drive letter, which older models do, are now found
 - Windows: a Kindle you have renamed is now found
 - Library picker: if your server has more than one library with ebooks, choose which one to show from the sidebar. The app remembers your choice
+- Jailbroken Kindles: if your Kindle has KOReader, ABS2Kindle offers to send books to KOReader's folder in their original format, without conversion. You can switch at any time on the new KOReader tab in Settings, and choose another folder there
 - **Clear** button beside the number of selected books
 - **No ebook** filter, to see the audiobooks that have nothing to send to a Kindle
 - New Help tab in Settings. **Copy Diagnostics** copies your app and system versions, a few settings and the recent log, ready to paste into a problem report. Your server address, API key, sign-in tokens and book titles are left out

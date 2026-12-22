@@ -39,6 +39,7 @@ ABS2Kindle is a desktop app for Linux and Windows. Pick books from your Audioboo
 - **Covers on your Kindle.** Each book's ASIN (the ID that lets your Kindle match the book to Amazon's catalogue) is written into the file, so the Kindle shows the real cover.
 - **Comics.** CBZ, CBR and CB7 files are converted too, with Calibre or, if it's installed, [Kindle Comic Converter](https://github.com/ciromattia/kcc) (KCC).
 - **PDFs** are sent as they are.
+- **KOReader.** On a jailbroken Kindle with [KOReader](https://github.com/koreader/koreader), books can go to KOReader's folder in their original format instead.
 - **See what's already on your Kindle.** Books already on the device get an **On Kindle** badge, and the device view lists what's there so you can remove books.
 - **Works with your desktop.** Finds Kindles on Windows, KDE Plasma, GNOME and other Linux desktops without extra drivers.
 - **Sign in with SSO** if your ABS server uses OpenID Connect, or use an API key.
@@ -165,9 +166,27 @@ If your server has more than one library with ebooks, pick one from the list at 
 
 Click your Kindle in the sidebar to see what's on it. Books sent from ABS2Kindle are matched to your library and show their cover and author. Files added some other way show their file name. Click the bin icon to remove a book from the Kindle. ABS2Kindle asks first, and warns you if the file doesn't match a book in your library, because it may be your only copy. Click **Library** to go back.
 
+### Sending to KOReader
+
+[KOReader](https://github.com/koreader/koreader) is a reader app for jailbroken Kindles. ABS2Kindle looks for the `koreader` folder on your Kindle. The first time it finds one, it asks where your books should go. You can change your answer on the **KOReader** tab in [Settings](#settings).
+
+When **Send books to KOReader** is on:
+
+- Books go to KOReader's home folder. If you haven't set one in KOReader, they go to `documents`.
+- EPUB, MOBI, AZW3, CBZ, CBR and PDF files are sent as they are. Calibre isn't needed for them.
+- AZW3 files are renamed to `.azw`, because KOReader doesn't list `.azw3` files.
+- CB7 comics are still converted, because KOReader can't open them.
+- KOReader opens CBR comics from version 2025.08.
+- The Kindle's own library doesn't show the EPUBs and comics.
+- The Kindle view and the **On Kindle** badges show what's in KOReader's folder.
+
+To change the home folder, open KOReader's file browser, hold a folder, and set it as the home folder. Then click **Refresh** in ABS2Kindle.
+
+A Kindle without KOReader still gets books in Kindle format.
+
 ## Settings
 
-Settings has four tabs: **Server** (address and sign-in), **Comics**, **Updates** and **Help**.
+Settings has five tabs: **Server** (address and sign-in), **Comics**, **KOReader**, **Updates** and **Help**.
 
 | Setting | What it does |
 |---|---|
@@ -181,6 +200,8 @@ Settings has four tabs: **Server** (address and sign-in), **Comics**, **Updates*
 | **KCC command path** | Where `kcc-c2e` is, if it isn't on your `PATH`. The line under **Comic converter** says whether it was found |
 | **Read comics right to left (manga)** | Treats comics as manga, so pages and split spreads read right to left |
 | **Keep colour (for colour Kindles)** | Leaves comic pages in colour instead of greyscale |
+| **Send books to KOReader** | Sends books to KOReader's folder in their original format. Only affects Kindles that have KOReader. See [Sending to KOReader](#sending-to-koreader) |
+| **KOReader folder** | The folder on the Kindle to use, such as `books/new`. Leave it empty to use KOReader's home folder. The folder must already exist |
 | **Check for updates automatically** | Looks for a new version at start-up and twice a day. Turn it off to check only when you click **Check for Updates** |
 | **Check for Updates** | Looks for a new version now. On Windows and the AppImage it downloads it too |
 | **Restart to Update** | Shows when an update has downloaded. Restarts ABS2Kindle on the new version. It waits if books are still being sent |
@@ -204,6 +225,8 @@ For each book, ABS2Kindle:
 4. **Copies** the file to the Kindle's `documents` folder, named after the book's title. If a different book already has that name, the author is added, for example `Selected Poems - Robert Frost.azw3`. Sending a book again replaces its own file.
 
 Up to three books download and convert at the same time. Copies to the Kindle happen one at a time, because a Kindle only handles one USB transfer at once.
+
+With [KOReader](#sending-to-koreader), steps 2 and 3 are skipped for most files, and the file goes to KOReader's folder.
 
 For the details of the ASIN step, see [`.vscode/notes/azw3-asin-injection.md`](.vscode/notes/azw3-asin-injection.md).
 

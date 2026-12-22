@@ -755,6 +755,10 @@ button svg.icon {
     color: var(--text2);
 }
 
+.settings-hint.err {
+    color: var(--accent);
+}
+
 .settings-select {
     background: var(--surface);
     border: 1px solid var(--border);

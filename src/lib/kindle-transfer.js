@@ -3,6 +3,7 @@ const path = require("path");
 const execFile = require("child_process").execFile;
 
 const { kioJoin } = require("./kio");
+const { bookFolder, findFolderScript, psEsc } = require("./windows-mtp");
 
 const DOLPHIN_BLOCKING_ERROR = "DOLPHIN_BLOCKING";
 const CALIBRE_NOT_FOUND_ERROR = "CALIBRE_NOT_FOUND";
@@ -244,6 +245,7 @@ async function copyToKindle(srcPath, destPath, device) {
         device.deviceName,
         device.storageName,
         filename,
+        bookFolder(device),
       );
     } else {
       fs.copyFileSync(srcPath, destPath);
@@ -315,21 +317,20 @@ function buildWindowsCopyScript({
   storageName,
   srcPath,
   filename,
+  folder = ["documents"],
   expectedSize,
   waitSeconds,
   holdSeconds,
   pollMs = 500,
 }) {
-  // Escape single quotes for PowerShell single-quoted strings by doubling them
-  const psEsc = (s) => s.replace(/'/g, "''");
   return `
         $shell = New-Object -ComObject Shell.Application
         $device = $shell.NameSpace(17).Items() | Where-Object { $_.Name -eq '${psEsc(deviceName)}' }
         if (-not $device) { Write-Error "Device not found"; exit 1 }
         $storage = $device.GetFolder.Items() | Where-Object { $_.Name -like '*${psEsc(storageName)}*' }
         if (-not $storage) { Write-Error "Storage not found"; exit 1 }
-        $docs = $storage.GetFolder.Items() | Where-Object { $_.Name -eq 'documents' }
-        if (-not $docs) { Write-Error "Documents folder not found"; exit 1 }
+        ${findFolderScript(folder)}
+        if (-not $docs) { Write-Error "Books folder not found"; exit 1 }
         $docsFolder = $docs.GetFolder
 
         function Find-Book {
@@ -391,7 +392,7 @@ function windowsCopyError(stdout, filename) {
   return "The book was only partly copied. Remove it from the Kindle, check the free space, then try again.";
 }
 
-function copyToKindleWindows(srcPath, deviceName, storageName, filename) {
+function copyToKindleWindows(srcPath, deviceName, storageName, filename, folder) {
   return new Promise((resolve, reject) => {
     // CopyHere copies the file keeping its source filename, so we rename the
     // tmp file to the desired destination name before copying, then restore it.
@@ -413,6 +414,7 @@ function copyToKindleWindows(srcPath, deviceName, storageName, filename) {
       storageName,
       srcPath: renamedPath.replace(/\//g, "\\"),
       filename,
+      folder,
       expectedSize,
       waitSeconds,
       holdSeconds: 10 + Math.ceil(megabytes / 2),
