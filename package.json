@@ -3,6 +3,8 @@
   "version": "0.2.5",
   "description": "Send ebooks from Audiobookshelf to your Kindle",
   "license": "MIT",
+  "homepage": "https://github.com/TheSingularis/ABS2Kindle",
+  "repository": "github:TheSingularis/ABS2Kindle",
   "author": {
     "name": "TheSingularis",
     "email": "contact@abs2kindle.app"
@@ -16,8 +18,8 @@
     "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
-    "electron": "^41.0.2",
-    "electron-builder": "^24.0.0"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.abs2kindle.app",
