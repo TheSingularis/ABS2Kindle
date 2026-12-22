@@ -159,6 +159,10 @@ Each cover can show two badges:
 
 If your server has more than one library with ebooks, pick one from the list at the top of the sidebar. Home and All Books both show that library, and ABS2Kindle remembers it for next time. Libraries that only hold audiobooks aren't listed. You can select books from several libraries and send them together.
 
+### Refreshing
+
+ABS2Kindle loads your library when it starts. If you add or change books in Audiobookshelf while it's open, click **Refresh Library** in the sidebar. Your search, sort, filter and selected books stay as they are, except that books deleted from Audiobookshelf are no longer selected. The **Refresh** button under **Devices** is separate: it looks for a connected Kindle.
+
 ### Your Kindle
 
 ![The Kindle view listing the books on a Kindle Paperwhite](docs/images/kindle-device.png)
@@ -210,7 +214,7 @@ For the details of the ASIN step, see [`.vscode/notes/azw3-asin-injection.md`](.
 ## Troubleshooting
 
 **No Kindle is detected**
-- Make sure the Kindle is unlocked and shows that it's connected, then click **Refresh**.
+- Make sure the Kindle is unlocked and shows that it's connected, then click **Refresh** under **Devices**.
 - Unplug it and plug it back in.
 - Try another USB cable or port. Some cables only charge.
 - If the sidebar says **Couldn't check for a Kindle**, the text below it gives the reason. This is a problem with the check itself, so there may still be a Kindle connected.

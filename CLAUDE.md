@@ -147,6 +147,7 @@ Releases ship two kinds of package:
 - Views: Home (ABS personalised shelves), Library (grid with search, sort, filter), Kindle (books on a device), Settings. `showView(name)` switches them.
 - Settings has tabs (`.settings-tab` / `#settings-panel-<name>`: `server`, `comics`, `updates`, `help`); `showSettingsTab(name)` switches them. A new setting goes in the panel it belongs to, or a new tab. The auth pill slider measures its buttons, so it is repositioned whenever the Server tab is shown.
 - `selectedBooks` (item id → item) is shared by Home and the library grid and survives re-renders, view changes and library changes. Change it through `toggleBookSelection()` / `clearSelection()`; never clear it when drawing.
+- `refreshLibrary()` reloads from ABS in place. `loadLibrary()` and `loadHome({ refresh: true })` keep what is on screen if the server fails, and return `{ error }`. Cover URLs on cards end in `&ts=<updatedAt>`, so a changed cover is fetched again.
 - `hasEbook(item)` reads `media.ebookFormat`, which ABS leaves out of list responses when an item has no main ebook. Items without one only show under the "No ebook" filter.
 - `confirmDialog({ title, body, confirmLabel })` asks before something that can't be undone. Cancel has the focus.
 - Set `img.loading = "lazy"` before `img.src` on covers.

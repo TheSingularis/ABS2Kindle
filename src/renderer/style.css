@@ -221,7 +221,7 @@ body {
     font-weight: normal;
 }
 
-#refresh-devices {
+.sidebar-refresh {
     margin: 4px 4px 0;
     background: none;
     border: 1px solid var(--border);
@@ -233,7 +233,11 @@ body {
     transition: border-color 0.15s, color 0.15s;
 }
 
-#refresh-devices:hover {
+#refresh-library-error {
+    overflow-wrap: anywhere;
+}
+
+.sidebar-refresh:hover:not(:disabled) {
     border-color: var(--accent);
     color: var(--accent);
 }

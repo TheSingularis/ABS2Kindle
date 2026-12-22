@@ -140,6 +140,12 @@
                                 <use href="#icon-book" />
                             </svg> All Books
                         </div>
+                        <button id="refresh-library" class="sidebar-refresh" title="Get the latest from Audiobookshelf">
+                            <svg class="icon">
+                                <use href="#icon-refresh" />
+                            </svg> <span id="refresh-library-label">Refresh Library</span>
+                        </button>
+                        <div id="refresh-library-error" class="no-device hidden" role="alert"></div>
                     </div>
 
                     <div class="sidebar-section" id="devices-section">
@@ -147,7 +153,7 @@
                         <div id="device-list">
                             <div class="no-device">No Kindle detected</div>
                         </div>
-                        <button id="refresh-devices">
+                        <button id="refresh-devices" class="sidebar-refresh" title="Look for a connected Kindle">
                             <svg class="icon">
                                 <use href="#icon-refresh" />
                             </svg> Refresh
