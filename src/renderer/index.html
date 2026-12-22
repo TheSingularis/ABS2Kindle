@@ -226,19 +226,20 @@
                         <div id="calibre-banner" class="calibre-banner hidden">
                             <svg class="icon calibre-banner-icon"><use href="#icon-alert" /></svg>
                             <div class="calibre-banner-body">
-                                <strong>Calibre is not installed.</strong>
+                                <strong id="calibre-banner-title">Calibre is not installed.</strong>
                                 <span>Calibre's <code>ebook-convert</code> tool is required to send books to your Kindle.</span>
                                 <a id="calibre-banner-link" href="https://calibre-ebook.com/download" target="_blank">
                                     Download Calibre
                                     <svg class="icon" style="width:11px;height:11px;vertical-align:-1px"><use href="#icon-external-link" /></svg>
                                 </a>
-                                <span class="calibre-banner-hint">After installing, restart ABS2Kindle.</span>
+                                <span id="calibre-banner-hint" class="calibre-banner-hint">After installing, restart ABS2Kindle. If it still isn't found, enter its location in the Calibre tab below.</span>
                             </div>
                         </div>
 
                         <h2 class="settings-title">Settings</h2>
                         <div class="settings-tabs" id="settings-tabs" role="tablist">
                             <button class="settings-tab active" role="tab" data-tab="server" aria-selected="true">Server</button>
+                            <button class="settings-tab" role="tab" data-tab="calibre" aria-selected="false">Calibre</button>
                             <button class="settings-tab" role="tab" data-tab="comics" aria-selected="false">Comics</button>
                             <button class="settings-tab" role="tab" data-tab="updates" aria-selected="false">Updates</button>
                         </div>
@@ -295,6 +296,16 @@
                                 </div>
                             </div>
 
+                          </div>
+
+                          <!-- Calibre -->
+                          <div class="settings-panel hidden" id="settings-panel-calibre" role="tabpanel">
+                            <p class="settings-hint">Calibre converts your books for your Kindle. ABS2Kindle normally finds it by itself. Set a path only if Calibre is somewhere unusual, such as a portable copy.</p>
+
+                            <label>Calibre path (optional)
+                                <input type="text" id="input-calibre-path" placeholder="Leave empty to find Calibre automatically" />
+                            </label>
+                            <span id="calibre-status" class="settings-hint hidden"></span>
                           </div>
 
                           <!-- Comics -->

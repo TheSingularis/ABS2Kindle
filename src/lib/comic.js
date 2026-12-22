@@ -296,6 +296,7 @@ function calibreComicArgs(inPath, outPath, { title, author, manga, color }) {
 }
 
 async function convertComicWithCalibre(ebookConvert, inPath, outPath, opts) {
+  if (!ebookConvert) throw new Error(CALIBRE_NOT_FOUND_ERROR);
   if (fs.existsSync(outPath)) fs.unlinkSync(outPath);
   try {
     await run(ebookConvert, calibreComicArgs(inPath, outPath, opts), 900_000);
@@ -344,7 +345,7 @@ async function convertComicWithKcc(kcc, inPath, outDir, opts) {
  * @param {string} p.srcPath       downloaded comic, already named with its comic extension
  * @param {string} p.tmpDir
  * @param {string} p.itemId
- * @param {string} p.ebookConvert  path to Calibre's ebook-convert
+ * @param {string|null} p.ebookConvert  path to Calibre's ebook-convert, null if not found
  * @param {object} p.settings      { comicConverter: 'auto'|'calibre'|'kcc', comicManga, comicColor, kccProfile, kccPath }
  * @param {object} p.meta          { title, author }
  * @param {function} [p.log]

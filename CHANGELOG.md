@@ -9,6 +9,9 @@ Versions correspond to git tags.
 
 ## [Unreleased]
 
+### Added
+- New Calibre tab in Settings: if ABS2Kindle can't find Calibre by itself, such as a portable copy or an unusual install folder, enter where it is. Leave it empty and Calibre is found automatically, as before
+
 ---
 
 ## [v0.2.5] — 2026-12-18

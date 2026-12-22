@@ -78,8 +78,8 @@ const {
   readAsinFromBuffer,
   readAsinFromAzw3,
   copyToKindle,
-  resolveEbookConvert,
 } = require("./lib/kindle-transfer");
+const { detectCalibre, resolveEbookConvert } = require("./lib/calibre");
 const {
   classifySpecialFormat,
   pickComicEbookFile,
@@ -87,58 +87,6 @@ const {
   convertComic,
   KCC_PROFILES,
 } = require("./lib/comic");
-
-// ── Calibre detection ─────────────────────────────────────────
-/**
- * Probes for ebook-convert (Calibre) on the system.
- * Returns { found: bool, path: string|null, downloadUrl: string }.
- * Never throws.
- */
-function detectCalibre() {
-  const { execFileSync } = require("child_process");
-  const downloadUrl =
-    process.platform === "win32"
-      ? "https://calibre-ebook.com/download_windows"
-      : process.platform === "darwin"
-        ? "https://calibre-ebook.com/download_osx"
-        : "https://calibre-ebook.com/download_linux";
-
-  if (process.platform === "win32") {
-    const candidates = [
-      path.join(
-        process.env["ProgramFiles"] || "C:\\Program Files",
-        "Calibre2",
-        "ebook-convert.exe",
-      ),
-      path.join(
-        process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)",
-        "Calibre2",
-        "ebook-convert.exe",
-      ),
-      path.join(
-        process.env["LOCALAPPDATA"] || "",
-        "Calibre2",
-        "ebook-convert.exe",
-      ),
-    ];
-    for (const c of candidates) {
-      if (fs.existsSync(c)) return { found: true, path: c, downloadUrl };
-    }
-    return { found: false, path: null, downloadUrl };
-  }
-
-  // Linux/macOS: try `which ebook-convert`
-  try {
-    const p = execFileSync("which", ["ebook-convert"], {
-      encoding: "utf8",
-      timeout: 3000,
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    return { found: !!p, path: p || null, downloadUrl };
-  } catch {
-    return { found: false, path: null, downloadUrl };
-  }
-}
 
 // ── Window ────────────────────────────────────────────────────
 let mainWindow;
@@ -223,7 +171,9 @@ function registerLinuxProtocol() {
 // ── IPC: Settings ─────────────────────────────────────────────
 ipcMain.handle("ping", async () => "pong");
 
-ipcMain.handle("check-calibre", async () => detectCalibre());
+ipcMain.handle("check-calibre", async (_, { calibrePath } = {}) =>
+  detectCalibre(calibrePath ?? settingsStore.calibrePath),
+);
 
 ipcMain.handle("check-kcc", async (_, { kccPath } = {}) => {
   const r = detectKcc(kccPath ?? settingsStore.kccPath);
@@ -741,7 +691,7 @@ ipcMain.handle(
             srcPath: comicPath,
             tmpDir,
             itemId,
-            ebookConvert: resolveEbookConvert(),
+            ebookConvert: resolveEbookConvert(settingsStore.calibrePath),
             settings: settingsStore,
             meta: { title, author },
           });
@@ -781,7 +731,11 @@ ipcMain.handle(
           // ── Step 3: convert to AZW3 ──────────────────────────
           progress("converting", { title });
           azw3Path = path.join(tmpDir, `abs2k_${itemId}.azw3`);
-          await convertEpubToAzw3(epubPath, azw3Path);
+          await convertEpubToAzw3(
+            epubPath,
+            azw3Path,
+            resolveEbookConvert(settingsStore.calibrePath),
+          );
           fs.unlinkSync(epubPath);
           epubPath = null;
 
@@ -847,7 +801,9 @@ ipcMain.handle(
         const progressError = isDolphinBlocking
           ? "Dolphin may be holding the device. Close any Dolphin windows showing your Kindle and try again."
           : isCalibreMissing
-            ? "Calibre is required for conversion. Download it at https://calibre-ebook.com/download"
+            ? settingsStore.calibrePath
+              ? "Calibre wasn't found at the Calibre path in Settings."
+              : "Calibre is required for conversion. Download it at https://calibre-ebook.com/download"
             : e.message;
 
         progress(progressStatus, { error: progressError });
@@ -1218,7 +1174,7 @@ if (!gotLock) {
     // Probe for Calibre once the renderer is ready and push the result so
     // it can show a banner immediately on startup without waiting for a transfer.
     mainWindow.webContents.once("did-finish-load", () => {
-      const result = detectCalibre();
+      const result = detectCalibre(settingsStore.calibrePath);
       mainWindow.webContents.send("calibre-status", result);
     });
   });
