@@ -10,10 +10,14 @@ Versions correspond to git tags.
 ## [Unreleased]
 
 ### Added
+- ABS2Kindle now checks your server's certificate. If your server uses a self-signed one, you see its details once and can click **Trust this server**. You're asked again only if the certificate changes
 - Windows: Kindles that show up as a drive letter, which older models do, are now found
 - Windows: a Kindle you have renamed is now found
 - New Help tab in Settings. **Copy Diagnostics** copies your app and system versions, a few settings and the recent log, ready to paste into a problem report. Your server address, API key, sign-in tokens and book titles are left out
 - ABS2Kindle now keeps a small log of what it does, so problems can be traced after they happen. It never grows past about 1 MB, and **Open Log Folder** on the Help tab shows you where it is
+
+### Changed
+- Your API key and SSO sign-in are now encrypted with your system's own protection (Windows, KWallet or GNOME Keyring). You stay signed in when you update. On Linux without a keyring they are still saved unencrypted, but only your user account can open the file
 
 ### Fixed
 - Linux: ABS2Kindle no longer disappears from your app menu after the first launch when installed from the .deb, .rpm or pacman package. The hidden entry left by older versions is removed the next time you start the app
@@ -23,6 +27,9 @@ Versions correspond to git tags.
 - KDE: removing a book whose name contains `#` or `%` now removes only that book
 - Windows: when the check for a Kindle fails or gets stuck, the app now says so and gives the reason, instead of showing "No Kindle detected" or "Scanning…" forever
 - Linux: a connected phone is no longer mistaken for a Kindle
+- If your server stops answering, ABS2Kindle now tells you instead of loading or sending forever. Large downloads are not cut off while data is still arriving
+- Covers now load from servers with a self-signed certificate, and signing in with SSO works there too
+- A crash while settings are being saved no longer loses them
 
 ---
 

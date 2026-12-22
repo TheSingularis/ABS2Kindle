@@ -185,7 +185,16 @@ Settings has four tabs: **Server** (address and sign-in), **Comics**, **Updates*
 
 ![The Comics tab of Settings](docs/images/settings-comics.png)
 
-Settings are stored in `settings.json` in ABS2Kindle's data folder in your user profile.
+Settings are stored in `settings.json` in ABS2Kindle's data folder in your user profile. Only your user account can open the file. Your API key and SSO sign-in are encrypted in it with your system's own protection: Windows data protection, KWallet or GNOME Keyring. On Linux without a keyring, they are saved unencrypted.
+
+### Self-signed certificates
+
+If your server uses `https` with a certificate that your computer doesn't trust, ABS2Kindle shows the certificate's details before it sends anything.
+
+1. Compare the SHA-256 fingerprint with the one on your server, if you can.
+2. Click **Trust this server**.
+
+ABS2Kindle remembers that exact certificate. If the certificate changes, for example when you renew it, you are asked again. To avoid that, install your certificate authority on your computer. ABS2Kindle accepts the authorities that your system trusts.
 
 ## How sending works
 
@@ -229,6 +238,15 @@ Your Audiobookshelf server doesn't have OpenID Connect turned on, or the **Serve
 
 **"Your SSO session has expired"**
 The session couldn't be renewed, for example because you didn't open ABS2Kindle for over 30 days or the server's token secret was changed. The Settings item shows a warning: open Settings and click **Sign in with SSO** again.
+
+**"The certificate isn't trusted"**
+You clicked **Cancel** when ABS2Kindle asked about your server's certificate. Restart ABS2Kindle to be asked again. See [Self-signed certificates](#self-signed-certificates).
+
+**"Your saved sign-in couldn't be unlocked"**
+Your sign-in is encrypted and your system didn't unlock it, usually because KWallet or GNOME Keyring is locked. Unlock it and restart ABS2Kindle, or sign in again.
+
+**"Didn't answer" or "stopped responding"**
+ABS2Kindle waits 15 seconds to reach your server, and 60 seconds for more data. Check that the server is running and that you can open its address in a browser.
 
 **Comics fail with KCC**
 KCC usually fails because `kindlegen` is missing. In **Automatic** mode the comic is converted with Calibre instead. In **Kindle Comic Converter only** mode the error is shown.
