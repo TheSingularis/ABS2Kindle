@@ -10,6 +10,8 @@ Versions correspond to git tags.
 ## [Unreleased]
 
 ### Added
+- Windows: Kindles that show up as a drive letter, which older models do, are now found
+- Windows: a Kindle you have renamed is now found
 - Library picker: if your server has more than one library with ebooks, choose which one to show from the sidebar. The app remembers your choice
 - **Clear** button beside the number of selected books
 - **No ebook** filter, to see the audiobooks that have nothing to send to a Kindle
@@ -25,6 +27,13 @@ Versions correspond to git tags.
 ### Fixed
 - Removing a book from your Kindle now asks first, and warns you when the file may be your only copy
 - Your selected books stay selected when you search, sort, filter, change view or refresh your Kindle
+- Linux: ABS2Kindle no longer disappears from your app menu after the first launch when installed from the .deb, .rpm or pacman package. The hidden entry left by older versions is removed the next time you start the app
+- KDE: books with a `$` in the title, such as *The $100 Startup*, can now be removed from the Kindle
+- KDE: a book's title can no longer run commands on your computer when you remove the book
+- KDE: books with `#` or `%` in the title now arrive on the Kindle under the right name
+- KDE: removing a book whose name contains `#` or `%` now removes only that book
+- Windows: when the check for a Kindle fails or gets stuck, the app now says so and gives the reason, instead of showing "No Kindle detected" or "Scanning…" forever
+- Linux: a connected phone is no longer mistaken for a Kindle
 
 ---
 
