@@ -42,6 +42,8 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/kindle-identify.js` | `identifyDevice()`: tells a Kindle from a phone by name, USB vendor ID, then folders |
 | `src/lib/kio.js` | `runKioclient()` (async, no shell) and `kioJoin()`, which escapes names for kio URLs |
 | `src/lib/linux-menu-cleanup.js` | Removes the hidden menu entry written by v0.2.5 and older |
+| `src/lib/kindle-watch.js` | Notices a Kindle being plugged in or removed, then scans once |
+| `src/lib/kindle-activity.js` | `createKindleActivity()`: the queue for Kindle operations and the busy / safe to unplug state. `flushToDrive()` |
 | `src/lib/kindle-transfer.js` | Format sniffing, `ebook-convert`, ASIN read/write in EXTH 113, `copyToKindle()` for each device type |
 | `src/lib/updater.js` | Updates: `runVelopackStartup()` (first line of `main.js`) and `createUpdater()` |
 | `src/lib/legacy-install.js` | `removeOldWindowsInstall()`: Velopack's after-install hook runs the old NSIS uninstaller, so the new installer replaces an old install |
@@ -50,7 +52,7 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/diagnostics.js` | `buildDiagnostics()`: the text behind Copy Diagnostics |
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
-| `test/` | `comic.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `updater.test.js`, `legacy-install.test.js` and `log.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `test/` | `comic.test.js`, `kindle-watch.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `updater.test.js`, `legacy-install.test.js` and `log.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/release-notes.js` | Release body for a tag: its CHANGELOG block plus install notes. `release.yml` uses it and names the release `ABS2Kindle vX.Y.Z (Patch release)` |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
@@ -134,6 +136,10 @@ Releases ship two kinds of package:
 - Never drop a device just because it can't be identified. `identifyDevice()` returns `other` only on evidence: a USB vendor other than Amazon (`1949`), or an `Android` / `DCIM` folder. `unknown` devices are kept and listed last, because the app selects the first one.
 - A failed Windows scan returns `[{ name, error: "scan-failed", detail }]`, which the sidebar shows. No Kindle is `[]`.
 - Build every kio URL with `kioJoin()`. `kioclient5` parses its arguments as URLs, so an unescaped `#1 Book.azw3` points at the whole `documents` folder.
+- Every operation that touches the Kindle goes through `kindleActivity.run(kind, fn)`: it queues them and drives the "safe to unplug" status. Use `kindleActivity.track(kind, fn)` around a longer job made of several `run()` calls. Never wait for `run()` inside another `run()`: it deadlocks. Give each operation a time limit.
+- `kindle-watch.js` must not touch the Kindle to see whether it is there. It reads `/sys` and mount folder names every 2 s on Linux, and queries Plug and Play after `WM_DEVICECHANGE` or window focus on Windows. A change leads to a scan, repeated while an Amazon device is plugged in but not readable (asleep, locked, not in MTP mode): often for two minutes, then once a minute. Nothing is scanned during a send. The window gets `kindles-changed` (device list) and `kindle-activity` (`{ busy, kind }`).
+- jmtpfs takes the USB connection from the desktop, so automatic scans skip it for the first three tries.
+- Copies to a USB-drive Kindle are flushed (`flushToDrive`) before they count as done.
 - Never kill `kiod6`: it owns the USB MTP connection on KDE.
 - kmtpd handles one operation at a time; run `kioclient5` calls one after another.
 - Windows: every string put into a PowerShell script must escape single quotes (`s.replace(/'/g, "''")`). Windows MTP can't read files in place, so ASINs are cached after each send and resolved in the background (`kindle-asin-resolved` events).

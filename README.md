@@ -119,7 +119,14 @@ Then sign in one of two ways:
 
 ### 2. Plug in your Kindle
 
-Connect it by USB, unlock it, and wait until it shows that it's connected. Click **Refresh** under **Devices** if it doesn't appear on its own. The sidebar shows its name and how many books are on it.
+Connect it by USB and unlock it. After a few seconds it appears by itself under **Devices**, with its name and how many books are on it. If it doesn't, click **Refresh**.
+
+The line under its name shows when you can unplug it:
+
+- **Safe to unplug**, with a green tick: ABS2Kindle isn't using your Kindle.
+- **Sending**, **Removing** or **Reading**, with a turning amber icon: wait until it finishes. The app reads the books on your Kindle after you connect it and after each send, to match them to your library. On Windows this can take a few minutes the first time.
+
+The status only covers ABS2Kindle. If another app, such as a file manager or Calibre, is copying to your Kindle, wait for that too.
 
 ### 3. Send books
 

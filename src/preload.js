@@ -61,6 +61,19 @@ contextBridge.exposeInMainWorld("api", {
   sendToKindle: (opts) => ipcRenderer.invoke("send-to-kindle", opts),
   listKindleBooks: (opts) => ipcRenderer.invoke("list-kindle-books", opts),
   deleteKindleBook: (opts) => ipcRenderer.invoke("delete-kindle-book", opts),
+  // A Kindle was plugged in or removed: gets the new device list.
+  onKindlesChanged: (callback) => {
+    const handler = (_, data) => callback(data);
+    ipcRenderer.on("kindles-changed", handler);
+    return () => ipcRenderer.removeListener("kindles-changed", handler);
+  },
+  // Whether the app is using the Kindle: { busy, kind }.
+  getKindleActivity: () => ipcRenderer.invoke("get-kindle-activity"),
+  onKindleActivity: (callback) => {
+    const handler = (_, data) => callback(data);
+    ipcRenderer.on("kindle-activity", handler);
+    return () => ipcRenderer.removeListener("kindle-activity", handler);
+  },
   onTransferProgress: (callback) => {
     const handler = (_, data) => callback(data);
     ipcRenderer.on("transfer-progress", handler);
