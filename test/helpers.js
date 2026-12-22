@@ -175,9 +175,9 @@ function palmRecordCount(filePath) {
  * real "send-to-kindle" handler for one item.
  *
  * @param {string} root  repository root to load (lets tests compare branches)
+ * @param {{ userData?: string }} [options]  settings folder to reuse, to act as a restart
  */
-function loadApp(root) {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "abs2k_userdata_"));
+function loadApp(root, { userData = fs.mkdtempSync(path.join(os.tmpdir(), "abs2k_userdata_")) } = {}) {
   const handlers = {};
   const state = { downloads: [], copies: [], files: {}, items: {}, sendDir: null, onCopy: null };
 

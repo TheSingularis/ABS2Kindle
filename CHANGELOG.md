@@ -9,6 +9,19 @@ Versions correspond to git tags.
 
 ## [Unreleased]
 
+### Added
+- ABS2Kindle asks before it closes while books are still being sent, so you don't end up with a half-copied book by accident
+
+### Fixed
+- Two different books with the same title no longer overwrite each other on the Kindle. The second one gets its author added to the file name. All other file names stay the same
+- If one book fails to copy, the books after it are still sent. Before, they all failed with the first book's error
+- Windows: a book is only marked "Done" once the whole file is on the Kindle. If the copy doesn't finish, you now see an error. Large comics and PDFs also get more time to copy
+- When another app is using the Kindle, desktops other than KDE now show the "Device busy" message instead of "e2 is not defined"
+- A full Kindle on Linux now says so, instead of showing a confusing error
+
+### Changed
+- The "Device busy" message now fits any file manager instead of only naming Dolphin
+
 ---
 
 ## [v0.2.5] — 2026-12-18

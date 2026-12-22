@@ -81,6 +81,13 @@ const {
   resolveEbookConvert,
 } = require("./lib/kindle-transfer");
 const { createCloseGuard } = require("./lib/close-guard");
+const { createKindleNames } = require("./lib/kindle-names");
+
+// Keeps two different books with the same title apart on the Kindle.
+const kindleNames = createKindleNames({
+  recordPath: path.join(app.getPath("userData"), "kindle-sent-files.json"),
+  cachedAsin: (filename) => asinCache[filename] ?? null,
+});
 const {
   classifySpecialFormat,
   pickComicEbookFile,
@@ -716,7 +723,6 @@ ipcMain.handle(
           (Array.isArray(meta.authors)
             ? meta.authors.map((a) => a?.name).filter(Boolean).join(", ")
             : "");
-        const safeTitle = title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 80);
 
         // ── Step 2: download ebook to tmp ─────────────────────
         // Use itemId in filename to avoid collisions on concurrent downloads
@@ -830,9 +836,19 @@ ipcMain.handle(
             throw new Error("Not sent, because the device was busy");
           }
           progress("copying", { title });
+          // Chosen here, inside the queue, so it sees the copies before it.
+          const filename = kindleNames.choose({
+            device,
+            documentsPath: kindleDocumentsPath,
+            title,
+            author,
+            ext: outExt,
+            itemId,
+            asin,
+          });
           const destPath = kindleDocumentsPath
-            ? path.join(kindleDocumentsPath, `${safeTitle}.${outExt}`)
-            : `${safeTitle}.${outExt}`;
+            ? path.join(kindleDocumentsPath, filename)
+            : filename;
           try {
             await copyToKindle(azw3Path, destPath, device);
           } catch (e) {
@@ -841,6 +857,13 @@ ipcMain.handle(
             if (e.message === DOLPHIN_BLOCKING_ERROR) abortCopies = true;
             throw e;
           }
+          kindleNames.noteSent({
+            device,
+            documentsPath: kindleDocumentsPath,
+            filename,
+            itemId,
+            asin: asinWritten,
+          });
           // Cache ASIN for Windows MTP (no direct file read possible later)
           if (device && device.isMtpWindows && asinWritten) {
             asinCache[path.basename(destPath)] = asinWritten;
@@ -1092,7 +1115,7 @@ ipcMain.handle("list-kindle-books", async (event, { device }) => {
               );
             }
 
-            resolve({ ok: true, files });
+            resolve({ ok: true, files: kindleNames.noteListing(device, files) });
           },
         );
       });
@@ -1113,14 +1136,14 @@ ipcMain.handle("list-kindle-books", async (event, { device }) => {
       for (const filename of filenames) {
         files.push(await annotateViaKio(filename, device.kioDocumentsUri));
       }
-      return { ok: true, files };
+      return { ok: true, files: kindleNames.noteListing(device, files) };
     } else {
       // Direct filesystem access (GVFS / USB) — read ASIN from each AZW3/MOBI.
       const files = fs
         .readdirSync(device.documentsPath)
         .filter((f) => BOOK_EXTS.some((ext) => f.toLowerCase().endsWith(ext)))
         .map((filename) => annotate(filename, device.documentsPath));
-      return { ok: true, files };
+      return { ok: true, files: kindleNames.noteListing(device, files) };
     }
   } catch (e) {
     return { ok: false, error: e.message };
@@ -1173,6 +1196,7 @@ ipcMain.handle("delete-kindle-book", async (_, { device, filename }) => {
               delete asinCache[filename];
               saveAsinCache();
             }
+            kindleNames.noteDeleted(device, filename);
             resolve({ ok: true });
           },
         );
@@ -1189,6 +1213,7 @@ ipcMain.handle("delete-kindle-book", async (_, { device, filename }) => {
       const filePath = path.join(device.documentsPath, filename);
       fs.unlinkSync(filePath);
     }
+    kindleNames.noteDeleted(device, filename);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.message };

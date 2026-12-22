@@ -195,7 +195,7 @@ For each book, ABS2Kindle:
    - **Comics** become AZW3 with one page per screen, or MOBI if KCC is used
    - **PDFs** aren't converted
 3. **Adds the ASIN** from Audiobookshelf to the AZW3, so the Kindle can look up the cover. Calibre normally writes a random ID there. Skipped if the book has no ASIN, and for KCC files, which must not be modified.
-4. **Copies** the file to the Kindle's `documents` folder, named after the book's title.
+4. **Copies** the file to the Kindle's `documents` folder, named after the book's title. If a different book already has that name, the author is added, for example `Selected Poems - Robert Frost.azw3`. Sending a book again replaces its own file.
 
 Up to three books download and convert at the same time. Copies to the Kindle happen one at a time, because a Kindle only handles one USB transfer at once.
 

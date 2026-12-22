@@ -215,7 +215,8 @@ async function loadKindleBooks(device) {
   }
 
   // Build lookups for matching Kindle files back to ABS library items.
-  // Priority: ASIN (definitive) → sanitized title stem (fallback).
+  // Priority: ASIN → item id (files this app sent) → sanitized title stem.
+  const bookById = new Map(allBooks.map((b) => [b.id, b]));
   const bookByAsin = new Map();
   const bookByTitle = new Map();
   for (const book of allBooks) {
@@ -232,7 +233,8 @@ async function loadKindleBooks(device) {
   // badges appear immediately without requiring a manual refresh.
   // Track both ASIN and title-stem so renderGrid can match either way.
   kindleBookStems.clear();
-  for (const { filename, asin } of result.files) {
+  for (const { filename, asin, itemId } of result.files) {
+    if (itemId) kindleBookStems.add(`id:${itemId}`);
     if (asin) {
       // Store the ASIN directly so renderGrid can look it up
       kindleBookStems.add(`asin:${asin}`);
@@ -244,11 +246,13 @@ async function loadKindleBooks(device) {
 
   listEl.innerHTML = "";
   const rowMap = new Map(); // filename → row element, for live ASIN updates
-  result.files.forEach(({ filename, asin }) => {
+  result.files.forEach(({ filename, asin, itemId }) => {
     const stem = stemFromFilename(filename);
-    // ASIN match is definitive; fall back to sanitized title stem
     const matchedBook =
-      (asin && bookByAsin.get(asin)) ?? bookByTitle.get(stem) ?? null;
+      (asin && bookByAsin.get(asin)) ||
+      (itemId && bookById.get(itemId)) ||
+      bookByTitle.get(stem) ||
+      null;
     const hasCover = matchedBook && matchedBook.media?.coverPath;
     const displayTitle = matchedBook?.media?.metadata?.title ?? stem;
     const displayAuthor = matchedBook?.media?.metadata?.authorName ?? "";
@@ -555,6 +559,7 @@ function buildHomeBookCard(item) {
   const asinKey = asin ? `asin:${asin}` : null;
   const isOnKindle =
     (asinKey !== null && kindleBookStems.has(asinKey)) ||
+    kindleBookStems.has(`id:${item.id}`) ||
     kindleBookStems.has(sanitizeTitle(title));
 
   const coverEl = document.createElement("div");
@@ -759,6 +764,7 @@ function renderGrid(books) {
     const asinKey = meta.asin ? `asin:${meta.asin}` : null;
     const isOnKindle =
       (asinKey !== null && kindleBookStems.has(asinKey)) ||
+      kindleBookStems.has(`id:${book.id}`) ||
       kindleBookStems.has(sanitizeTitle(title));
 
     // Cover element — use <img> with SVG icon fallback, or just the icon
@@ -1069,6 +1075,7 @@ document.getElementById("btn-send").addEventListener("click", async () => {
       if (!succeededIds.has(book.id)) continue;
       const title = book.media?.metadata?.title;
       const asin = book.media?.metadata?.asin;
+      kindleBookStems.add(`id:${book.id}`);
       if (asin) kindleBookStems.add(`asin:${asin}`);
       if (title) kindleBookStems.add(sanitizeTitle(title));
     }
