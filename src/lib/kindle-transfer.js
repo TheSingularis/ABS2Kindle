@@ -2,6 +2,8 @@ const fs = require("fs");
 const path = require("path");
 const execFile = require("child_process").execFile;
 
+const { kioJoin } = require("./kio");
+
 const DOLPHIN_BLOCKING_ERROR = "DOLPHIN_BLOCKING";
 const CALIBRE_NOT_FOUND_ERROR = "CALIBRE_NOT_FOUND";
 
@@ -204,7 +206,7 @@ async function copyToKindle(srcPath, destPath, device) {
   // ── KDE/kmtpd: use kioclient5 ────────────────────────────────
   if (device && device.via === "kmtpd") {
     const filename = path.basename(destPath);
-    const kioDestUri = `${device.kioDocumentsUri}/${filename}`;
+    const kioDestUri = kioJoin(device.kioDocumentsUri, filename);
     await new Promise((resolve, reject) => {
       execFile(
         "kioclient5",

@@ -10,19 +10,37 @@ Versions correspond to git tags.
 ## [Unreleased]
 
 ### Added
-- ABS2Kindle asks before it closes while books are still being sent, so you don't end up with a half-copied book by accident
+- Windows: Kindles that show up as a drive letter, which older models do, are now found
+- Windows: a Kindle you have renamed is now found
+- Library picker: if your server has more than one library with ebooks, choose which one to show from the sidebar. The app remembers your choice
+- **Clear** button beside the number of selected books
+- **No ebook** filter, to see the audiobooks that have nothing to send to a Kindle
 - New Help tab in Settings. **Copy Diagnostics** copies your app and system versions, a few settings and the recent log, ready to paste into a problem report. Your server address, API key, sign-in tokens and book titles are left out
 - ABS2Kindle now keeps a small log of what it does, so problems can be traced after they happen. It never grows past about 1 MB, and **Open Log Folder** on the Help tab shows you where it is
+- ABS2Kindle asks before it closes while books are still being sent, so you don't end up with a half-copied book by accident
+
+### Changed
+- Audiobooks with no ebook are now hidden, because they can't be sent. Comics and PDFs still show
+- The app opens a library that has ebooks, instead of whichever comes first on your server. Libraries that only hold audiobooks aren't listed
+- Book covers load as you scroll to them, so large libraries open with far less loading
+- Search waits until you stop typing before it updates the results
+- The "Device busy" message now fits any file manager instead of only naming Dolphin
 
 ### Fixed
+- Removing a book from your Kindle now asks first, and warns you when the file may be your only copy
+- Your selected books stay selected when you search, sort, filter, change view or refresh your Kindle
+- Linux: ABS2Kindle no longer disappears from your app menu after the first launch when installed from the .deb, .rpm or pacman package. The hidden entry left by older versions is removed the next time you start the app
+- KDE: books with a `$` in the title, such as *The $100 Startup*, can now be removed from the Kindle
+- KDE: a book's title can no longer run commands on your computer when you remove the book
+- KDE: books with `#` or `%` in the title now arrive on the Kindle under the right name
+- KDE: removing a book whose name contains `#` or `%` now removes only that book
+- Windows: when the check for a Kindle fails or gets stuck, the app now says so and gives the reason, instead of showing "No Kindle detected" or "Scanning…" forever
+- Linux: a connected phone is no longer mistaken for a Kindle
 - Two different books with the same title no longer overwrite each other on the Kindle. The second one gets its author added to the file name. All other file names stay the same
 - If one book fails to copy, the books after it are still sent. Before, they all failed with the first book's error
 - Windows: a book is only marked "Done" once the whole file is on the Kindle. If the copy doesn't finish, you now see an error. Large comics and PDFs also get more time to copy
 - When another app is using the Kindle, desktops other than KDE now show the "Device busy" message instead of "e2 is not defined"
 - A full Kindle on Linux now says so, instead of showing a confusing error
-
-### Changed
-- The "Device busy" message now fits any file manager instead of only naming Dolphin
 
 ---
 
