@@ -48,9 +48,11 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/log.js` | The log file (`logs/abs2kindle.log` in userData, plus one `.old`, 512 KB each). `startLog()` copies `console.*` into it; `logIpcFailures()` logs every IPC result with an `error`, never the arguments |
 | `src/lib/redact.js` | `createRedactor()`: removes secrets, addresses, user names, devices and book titles before a line is written |
 | `src/lib/diagnostics.js` | `buildDiagnostics()`: the text behind Copy Diagnostics |
+| `src/lib/kindle-names.js` | `createKindleNames()`: the file name for each book, and the record of which item each file came from |
+| `src/lib/close-guard.js` | `createCloseGuard()`: asks before the window closes during a send |
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
-| `test/` | `comic.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `updater.test.js`, `legacy-install.test.js` and `log.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `test/` | `comic.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `updater.test.js`, `legacy-install.test.js`, `log.test.js`, `close-guard.test.js`, `copy-queue.test.js`, `kindle-names.test.js` (compares names with `main`) and `windows-copy.test.js` (runs the copy script in PowerShell, skipped without it) (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/release-notes.js` | Release body for a tag: its CHANGELOG block plus install notes. `release.yml` uses it and names the release `ABS2Kindle vX.Y.Z (Patch release)` |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
@@ -67,7 +69,7 @@ Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS
 - `autoCheckUpdates` (missing means on)
 - `libraryId`: the book library picked in the sidebar (missing or gone from the server means the first one with ebooks; `get-libraries` sets `hasEbooks` on each)
 
-`kindle-asin-cache.json` in the same folder maps a filename on a Windows MTP Kindle to its ASIN, because Windows MTP can't read files in place.
+`kindle-asin-cache.json` in the same folder maps a filename on a Windows MTP Kindle to its ASIN, because Windows MTP can't read files in place. `kindle-sent-files.json` maps each file the app sent, per Kindle, to its ABS item id.
 
 ## Authentication
 
@@ -92,9 +94,9 @@ Up to 3 books are processed at once; the copy to the Kindle is serialised becaus
    - **Comic:** KCC (`kcc-c2e`, MOBI, never modified) or Calibre (AZW3, ASIN patched; a failed patch is not fatal), following `comicConverter`. `auto` falls back to Calibre when KCC is missing or fails.
    - **PDF:** sent unchanged.
    - Anything else: error.
-4. Copy to the Kindle as `<title with <>:"/\|?* replaced by _, max 80 chars>.<ext>`.
+4. Copy to the Kindle as `<title with <>:"/\|?* replaced by _, max 80 chars>.<ext>`. When a *different* book already has that name, `kindle-names.js` adds the author: `<title> - <author>.<ext>`, still at most 80 characters before the extension. It decides by recorded item id, then by ASIN. If neither settles it, the file is overwritten. For MTP devices it uses the last book listing instead of asking the Kindle again.
 
-Progress goes to the renderer as `transfer-progress` events `{ current, total, itemId, status, title?, error? }`. `status` is `downloading`, `converting`, `copying`, `done`, `error`, `calibre-missing` or `dolphin-blocking`. A `dolphin-blocking` failure aborts the copies still queued.
+Progress goes to the renderer as `transfer-progress` events `{ current, total, itemId, status, title?, error? }`. `status` is `downloading`, `converting`, `copying`, `done`, `error`, `calibre-missing` or `dolphin-blocking`. A `dolphin-blocking` failure aborts the copies still queued; any other failure only affects its own book.
 
 ## Log and diagnostics
 
@@ -137,6 +139,7 @@ Releases ship two kinds of package:
 - Never kill `kiod6`: it owns the USB MTP connection on KDE.
 - kmtpd handles one operation at a time; run `kioclient5` calls one after another.
 - Windows: every string put into a PowerShell script must escape single quotes (`s.replace(/'/g, "''")`). Windows MTP can't read files in place, so ASINs are cached after each send and resolved in the background (`kindle-asin-resolved` events).
+- Windows `CopyHere` doesn't report when it finishes or fails, and stops if PowerShell exits. `buildWindowsCopyScript()` polls until the Kindle lists the file at its full size; don't report success on the file name alone.
 - `delete-kindle-book` rejects filenames containing `/`, `\` or `..`. Keep that check.
 - Never build shell strings from names or paths. Use `execFile` / `spawn` with an argument array.
 

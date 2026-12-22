@@ -175,11 +175,11 @@ function palmRecordCount(filePath) {
  * real "send-to-kindle" handler for one item.
  *
  * @param {string} root  repository root to load (lets tests compare branches)
+ * @param {{ userData?: string }} [options]  settings folder to reuse, to act as a restart
  */
-function loadApp(root) {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "abs2k_userdata_"));
+function loadApp(root, { userData = fs.mkdtempSync(path.join(os.tmpdir(), "abs2k_userdata_")) } = {}) {
   const handlers = {};
-  const state = { downloads: [], copies: [], files: {}, item: null, sendDir: null };
+  const state = { downloads: [], copies: [], files: {}, items: {}, sendDir: null, onCopy: null };
 
   const electronMock = {
     app: {
@@ -202,7 +202,8 @@ function loadApp(root) {
   };
 
   const absMock = {
-    absRequest: async () => JSON.parse(JSON.stringify(state.item)),
+    absRequest: async (_server, _key, endpoint) =>
+      JSON.parse(JSON.stringify(state.items[endpoint.replace(/^items\//, "")])),
     downloadFile: async (url, _key, dest) => {
       state.downloads.push(url);
       const src = state.files[url];
@@ -223,6 +224,7 @@ function loadApp(root) {
       return {
         ...real,
         copyToKindle: async (src, dest, device) => {
+          if (state.onCopy) await state.onCopy(path.basename(dest), real);
           const out = path.join(state.sendDir, path.basename(dest));
           fs.copyFileSync(src, out);
           state.copies.push({ dest, out, device });
@@ -244,21 +246,27 @@ function loadApp(root) {
   settingsStore.apiKey = "key";
 
   /**
-   * Send one item. Returns { results, events, downloads, copies, sendDir, asinCache }.
+   * Send one item, or several with `items`. Returns
+   * { results, events, downloads, copies, sendDir, asinCache }.
+   *
+   * `documentsPath` is a real folder to copy into, standing in for a mounted
+   * Kindle. `onCopy(filename, kindleTransfer)` runs before each copy; make it
+   * throw to fail that copy.
    */
-  async function send({ item, files, device = null, settings = {} }) {
-    state.item = item;
+  async function send({ item, items = [item], files, device = null, settings = {}, documentsPath = null, onCopy = null }) {
+    state.items = Object.fromEntries(items.map((i) => [i.id, i]));
+    state.onCopy = onCopy;
     state.files = files;
     state.downloads = [];
     state.copies = [];
-    state.sendDir = fs.mkdtempSync(path.join(os.tmpdir(), "abs2k_sent_"));
+    state.sendDir = documentsPath || fs.mkdtempSync(path.join(os.tmpdir(), "abs2k_sent_"));
     for (const k of ["comicConverter", "comicManga", "comicColor", "kccProfile", "kccPath"]) delete settingsStore[k];
     Object.assign(settingsStore, settings);
     const events = [];
     const event = { sender: { send: (_ch, data) => events.push(data) } };
     const res = await handlers["send-to-kindle"](event, {
-      itemIds: [item.id],
-      kindleDocumentsPath: device && device.isMtpWindows ? null : "/kindle/documents",
+      itemIds: items.map((i) => i.id),
+      kindleDocumentsPath: device && device.isMtpWindows ? null : documentsPath || "/kindle/documents",
       device,
     });
     const cachePath = path.join(userData, "kindle-asin-cache.json");
@@ -266,7 +274,7 @@ function loadApp(root) {
     return { ...res, events, downloads: state.downloads.slice(), copies: state.copies.slice(), sendDir: state.sendDir, asinCache };
   }
 
-  return { send, handlers, settingsStore };
+  return { send, handlers, settingsStore, userData };
 }
 
 module.exports = {
