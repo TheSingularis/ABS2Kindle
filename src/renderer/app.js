@@ -1152,6 +1152,119 @@ document.getElementById("pill-btn-oidc").addEventListener("click", () => {
   setAuthMethod("oidc");
 });
 
+// ── Server certificate ────────────────────────────────────────
+// Asks before using a server whose certificate the computer doesn't trust.
+const CERTIFICATE_UNTRUSTED = "certificate-untrusted";
+// One check per server at a time; callers share its answer.
+const trustChecks = new Map();
+// Servers the user chose not to trust. Background requests don't ask again.
+const trustDeclined = new Set();
+
+function serverOrigin(serverUrl) {
+  try {
+    return new URL(serverUrl).origin;
+  } catch {
+    return serverUrl;
+  }
+}
+
+/** Resolves with true when the server can be used, false if it was declined. */
+function ensureServerTrusted(serverUrl) {
+  const origin = serverOrigin(serverUrl);
+  if (!trustChecks.has(origin)) {
+    const check = askToTrust(origin).finally(() => trustChecks.delete(origin));
+    trustChecks.set(origin, check);
+  }
+  return trustChecks.get(origin);
+}
+
+async function askToTrust(origin) {
+  const res = await window.api.checkCertificate({ serverUrl: origin });
+  // Can't be reached: let the request itself report that.
+  if (!res.ok || res.trusted) return true;
+  const cert = res.certificate;
+  const accepted = await showTrustDialog(cert);
+  if (!accepted) {
+    trustDeclined.add(origin);
+    return false;
+  }
+  trustDeclined.delete(origin);
+  const saved = await window.api.trustCertificate({
+    key: cert.key,
+    fingerprint: cert.fingerprint,
+  });
+  return saved.ok;
+}
+
+function showTrustDialog(cert) {
+  const text = (id, value) =>
+    (document.getElementById(id).textContent = value);
+  text(
+    "trust-title-text",
+    cert.changed
+      ? "This server's certificate has changed"
+      : "This server's certificate isn't trusted",
+  );
+  text(
+    "trust-text",
+    cert.changed
+      ? `This isn't the certificate you trusted before. ${cert.reason} That is normal if you renewed it. If you didn't, someone may be posing as your server to get your sign-in.`
+      : `${cert.reason} That is normal for a home server you set up yourself. If you didn't expect it, someone may be posing as your server to get your sign-in.`,
+  );
+  text("trust-host", cert.host);
+  text("trust-subject", cert.subject);
+  text("trust-issuer", cert.issuer);
+  text(
+    "trust-valid",
+    cert.validTo
+      ? new Date(cert.validTo).toLocaleDateString(undefined, {
+          dateStyle: "long",
+        })
+      : "Not given",
+  );
+  text("trust-fingerprint", cert.fingerprint || "Not given");
+
+  const overlay = document.getElementById("trust-overlay");
+  const accept = document.getElementById("btn-trust-accept");
+  const cancel = document.getElementById("btn-trust-cancel");
+  const previousFocus = document.activeElement;
+  overlay.classList.remove("hidden");
+  cancel.focus();
+
+  return new Promise((resolve) => {
+    const onKey = (e) => {
+      if (e.key === "Escape") close(false);
+      if (e.key === "Tab") {
+        // Two buttons: keep the focus on them.
+        e.preventDefault();
+        (document.activeElement === cancel ? accept : cancel).focus();
+      }
+    };
+    const close = (accepted) => {
+      overlay.classList.add("hidden");
+      document.removeEventListener("keydown", onKey);
+      accept.onclick = cancel.onclick = null;
+      previousFocus?.focus?.();
+      resolve(accepted);
+    };
+    accept.onclick = () => close(true);
+    cancel.onclick = () => close(false);
+    document.addEventListener("keydown", onKey);
+  });
+}
+
+// A request to the saved server was refused because of its certificate, for
+// example at start-up. Ask, then load what failed.
+window.api.onCertificateUntrusted(async ({ origin }) => {
+  if (origin !== serverOrigin(settingsForRenderer.serverUrl)) return;
+  if (trustDeclined.has(origin) || trustChecks.has(origin)) return;
+  if (!(await ensureServerTrusted(origin))) return;
+  await initSettings();
+  checkOidcForSavedServer();
+  await loadLibrary();
+  if (currentView === "home") loadHome();
+});
+
 // ── URL auto-save ─────────────────────────────────────────────
 let urlSaveTimer = null;
 const urlSavedBadge = document.getElementById("url-saved-badge");
@@ -1190,7 +1303,13 @@ document.getElementById("input-url").addEventListener("input", () => {
     if (!serverUrl) return;
 
     // Validate that the URL points to a real ABS instance before saving.
-    const ping = await window.api.pingServer({ serverUrl });
+    let ping = await window.api.pingServer({ serverUrl });
+    if (
+      ping.code === CERTIFICATE_UNTRUSTED &&
+      (await ensureServerTrusted(serverUrl))
+    ) {
+      ping = await window.api.pingServer({ serverUrl });
+    }
     if (!ping.ok) {
       flashUrlSaved(false);
       return;
@@ -1232,7 +1351,13 @@ document.getElementById("btn-test").addEventListener("click", async () => {
     .value.trim()
     .replace(/\/$/, "");
   const apiKey = document.getElementById("input-apikey").value.trim();
-  const result = await window.api.testConnection({ serverUrl, apiKey });
+  let result = await window.api.testConnection({ serverUrl, apiKey });
+  if (
+    result.code === CERTIFICATE_UNTRUSTED &&
+    (await ensureServerTrusted(serverUrl))
+  ) {
+    result = await window.api.testConnection({ serverUrl, apiKey });
+  }
   if (result.ok) {
     el.innerHTML = `${iconHtml("check")} Connected — ${result.count} librar${result.count === 1 ? "y" : "ies"} found`;
     el.className = "ok";
@@ -1262,6 +1387,13 @@ document
     btn.disabled = true;
     el.textContent = "Opening login window…";
     el.className = "";
+
+    if (!(await ensureServerTrusted(serverUrl))) {
+      btn.disabled = false;
+      el.innerHTML = `${iconHtml("x")} This server's certificate isn't trusted.`;
+      el.className = "err";
+      return;
+    }
 
     const result = await window.api.startOidcLogin({ serverUrl });
 
@@ -1300,11 +1432,14 @@ async function loadSettingsIntoForm() {
 
   // Check OIDC availability and update pill state.
   // Do this after rAF so setAuthMethod has already run.
-  if (settingsForRenderer.serverUrl) {
-    window.api
-      .checkOidcAvailable({ serverUrl: settingsForRenderer.serverUrl })
-      .then((r) => setOidcPillAvailable(r.available));
-  }
+  checkOidcForSavedServer();
+}
+
+function checkOidcForSavedServer() {
+  if (!settingsForRenderer.serverUrl) return;
+  window.api
+    .checkOidcAvailable({ serverUrl: settingsForRenderer.serverUrl })
+    .then((r) => setOidcPillAvailable(r.available));
 }
 
 // ── Comic settings ────────────────────────────────────────────
@@ -1524,6 +1659,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   window.api.onAuthTokenChanged(({ authToken }) => {
     settingsForRenderer.accessToken = authToken;
     setConfigWarning("sso", false);
+    setConfigWarning("locked", false);
     if (settingsForRenderer.authMethod !== "oidc") return;
     settingsForRenderer.authToken = authToken;
   });
@@ -1540,6 +1676,25 @@ window.addEventListener("DOMContentLoaded", async () => {
     settingsForRenderer.accessToken === ""
   ) {
     setConfigWarning("sso", true);
+  }
+
+  // ── Locked sign-in ──────────────────────────────────────────
+  // The saved sign-in is encrypted and the system wouldn't unlock it.
+  if (settingsForRenderer.signInLocked) {
+    setConfigWarning("locked", true);
+    const message =
+      "Your saved sign-in couldn't be unlocked. Unlock your system's keyring or wallet and restart ABS2Kindle, or sign in again.";
+    for (const id of ["test-result", "oidc-result"]) {
+      const el = document.getElementById(id);
+      el.innerHTML = `${iconHtml("x")} ${message}`;
+      el.className = "err";
+    }
+    document.getElementById("book-grid").innerHTML =
+      `<div class="empty-state">${message}</div>`;
+    document.getElementById("btn-save").addEventListener("click", () => {
+      if (document.getElementById("input-apikey").value.trim())
+        setConfigWarning("locked", false);
+    });
   }
 
   // ── Calibre presence banner ─────────────────────────────────

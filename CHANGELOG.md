@@ -9,6 +9,17 @@ Versions correspond to git tags.
 
 ## [Unreleased]
 
+### Added
+- ABS2Kindle now checks your server's certificate. If your server uses a self-signed one, you see its details once and can click **Trust this server**. You're asked again only if the certificate changes
+
+### Changed
+- Your API key and SSO sign-in are now encrypted with your system's own protection (Windows, KWallet or GNOME Keyring). You stay signed in when you update. On Linux without a keyring they are still saved unencrypted, but only your user account can open the file
+
+### Fixed
+- If your server stops answering, ABS2Kindle now tells you instead of loading or sending forever. Large downloads are not cut off while data is still arriving
+- Covers now load from servers with a self-signed certificate, and signing in with SSO works there too
+- A crash while settings are being saved no longer loses them
+
 ---
 
 ## [v0.2.5] — 2026-12-18

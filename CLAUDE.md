@@ -35,16 +35,17 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | --- | --- |
 | `src/main.js` | Main process: window, every IPC handler, Calibre detection, OIDC sign-in, the send pipeline, Kindle book listing and deletion, Windows ASIN cache, Linux protocol handler |
 | `src/preload.js` | `contextBridge` exposes `window.api` to the renderer. Every new IPC channel needs an entry here |
-| `src/lib/settings.js` | `settingsStore` (one shared object), `loadSettings()`, `saveSettings()` (merge then write) |
+| `src/lib/settings.js` | `settingsStore` (one shared object), `loadSettings()`, `saveSettings()` (merge then write), encryption of the secrets on disk |
 | `src/lib/auth.js` | `createAuth()`: picks the token for each ABS call (`withToken`), renews SSO access tokens and retries once on 401 |
-| `src/lib/abs-client.js` | `absRequest()` (GET `/api/<endpoint>` with Bearer token, JSON) and `downloadFile()` |
+| `src/lib/server-http.js` | Every request to the ABS server: time limits, certificate check, trusted certificates |
+| `src/lib/abs-client.js` | `absRequest()` (GET `/api/<endpoint>` with Bearer token, JSON) and `downloadFile()` (takes an `AbortSignal`) |
 | `src/lib/kindle-detect.js` | Finds Kindles: GVFS/USB mounts, KDE kmtpd over D-Bus, jmtpfs, Windows Shell.Application |
 | `src/lib/kindle-transfer.js` | Format sniffing, `ebook-convert`, ASIN read/write in EXTH 113, `copyToKindle()` for each device type |
 | `src/lib/updater.js` | Updates: `runVelopackStartup()` (first line of `main.js`) and `createUpdater()` |
 | `src/lib/legacy-install.js` | `removeOldWindowsInstall()`: Velopack's after-install hook runs the old NSIS uninstaller, so the new installer replaces an old install |
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
-| `test/` | `comic.test.js`, `auth.test.js`, `updater.test.js` and `legacy-install.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `test/` | `comic.test.js`, `auth.test.js`, `server-http.test.js`, `settings.test.js`, `updater.test.js` and `legacy-install.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/release-notes.js` | Release body for a tag: its CHANGELOG block plus install notes. `release.yml` uses it and names the release `ABS2Kindle vX.Y.Z (Patch release)` |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
 | `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
@@ -59,6 +60,9 @@ Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS
 - `accessToken`, `refreshToken`: the SSO session (ABS 2.26+). `get-settings` never returns `refreshToken`; it adds `authToken`, the token to use in cover URLs
 - `comicConverter` (`auto` | `calibre` | `kcc`), `kccPath`, `kccProfile` (a key of `KCC_PROFILES`), `comicManga`, `comicColor`
 - `autoCheckUpdates` (missing means on)
+- `trustedCertificates`: `{ "host:port": "<SHA-256 fingerprint>" }`
+
+`apiKey`, `accessToken` and `refreshToken` are plain text in `settingsStore` but encrypted together with `safeStorage` on disk, under `secrets`. Plain ones from older versions are encrypted at start-up. Where Linux has no keyring (`basic_text`), they stay plain in the file, which always has mode 0600. If the keyring won't decrypt them, `secrets` is kept as it is until the user signs in again (`signInLocked` in `get-settings`). The file is written to a temporary name and renamed.
 
 `kindle-asin-cache.json` in the same folder maps a filename on a Windows MTP Kindle to its ASIN, because Windows MTP can't read files in place.
 
@@ -70,7 +74,14 @@ Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS
 - Route every ABS call through `auth.withToken()`. Don't read `apiKey` directly for requests, and keep the refresh token in the main process.
 - Settings saved by older versions (`authMethod: "oidc"` with the token in `apiKey`) keep working until the next SSO sign-in.
 - Cover images load from `/api/items/<id>/cover?token=<authToken>` in the renderer.
-- All requests use `rejectUnauthorized: false` so self-signed ABS servers work.
+
+## Server requests and certificates
+
+- Send every request to the ABS server through `src/lib/server-http.js`. Never set `rejectUnauthorized: false` anywhere else.
+- Limits: 15 s to connect, 60 s of silence. The silence limit restarts whenever data arrives.
+- Certificates are checked against Node's and the system's authorities. A refused one gives an error with `code: "certificate-untrusted"` and a `certificate-untrusted` event; the renderer's `ensureServerTrusted()` shows the details and calls `trust-certificate`.
+- `trustedCertificates` pins one SHA-256 fingerprint per `host:port`. The fingerprint is compared before the socket is given to the request, so a token never reaches a server with another certificate.
+- Covers and the SSO window load through Chromium. `app.on("certificate-error")` accepts the same certificates there. Don't use `setCertificateVerifyProc`: Chromium caches its answer, so a newly trusted server would stay refused.
 
 `registerLinuxProtocol()` writes a `.desktop` file and wrapper script for `abs2kindle://` URLs that forward to a Unix socket, but nothing listens on that socket yet. Sign-in doesn't depend on it.
 
