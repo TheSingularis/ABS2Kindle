@@ -266,6 +266,36 @@ require("fs").writeFileSync(require("path").join(out, title + ".mobi"), "KCC:" +
     assert.match(r.events.at(-1).error, /Kindle Comic Converter not found/);
   });
 
+  await t.test("A Calibre path that is wrong only stops items that need Calibre", async () => {
+    const epub = h.makeEpub(fx("path.epub"));
+    const settings = { calibrePath: fx("does-not-exist") };
+    const e = await app.send({ item: bookItem({ id: "cp1" }), files: { [URL_PRIMARY("cp1")]: epub }, settings });
+    assert.equal(e.results[0].error, "calibre-missing");
+    assert.match(e.events.at(-1).error, /Calibre path in Settings/);
+    assert.equal(e.copies.length, 0);
+
+    const comicItem = bookItem({ id: "cp2", ext: ".cbz" });
+    const files = { [URL_PRIMARY("cp2")]: fx("comic.cbz") };
+    const c = await app.send({ item: comicItem, files, settings: { ...settings, comicConverter: "calibre" } });
+    assert.equal(c.results[0].error, "calibre-missing");
+    const k = await app.send({ item: comicItem, files, settings: { ...settings, comicConverter: "kcc", kccPath: fakeKcc } });
+    assert.equal(k.results[0].ok, true);
+  });
+
+  await t.test("The Calibre path setting is the Calibre that runs", async () => {
+    const dir = fx("my calibre");
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, "ebook-convert"), `#!/bin/sh\ntouch "${dir}/used"\nexec ebook-convert "$@"\n`, { mode: 0o755 });
+    const r = await app.send({
+      item: bookItem({ id: "cp3" }),
+      files: { [URL_PRIMARY("cp3")]: h.makeEpub(fx("path.epub")) },
+      settings: { calibrePath: dir },
+    });
+    assert.equal(r.results[0].ok, true);
+    assert.ok(fs.existsSync(path.join(dir, "used")));
+    assert.equal(fingerprint(r).asin113, ASIN);
+  });
+
   await t.test("Calibre mode ignores an installed KCC", async () => {
     const item = bookItem({ id: "k4", ext: ".cbz", title: "Calibre Only" });
     const r = await app.send({

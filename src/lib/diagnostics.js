@@ -27,6 +27,7 @@ function describeSystem(platform = process.platform, env = process.env) {
 
 /** "ebook-convert (calibre 7.6.0)" → "7.6.0"; null when it doesn't run. */
 function calibreVersion(ebookConvert) {
+  if (!ebookConvert) return Promise.resolve(null);
   return new Promise((resolve) => {
     execFile(ebookConvert, ["--version"], { timeout: 10000 }, (err, stdout) => {
       if (err) return resolve(null);
@@ -48,7 +49,7 @@ function describeServer(s) {
  * @param {string} p.version        app version
  * @param {string} p.updateMode     velopack | notify | off
  * @param {object} p.settings
- * @param {string} p.ebookConvert   path to Calibre's ebook-convert
+ * @param {string|null} p.ebookConvert   path to Calibre's ebook-convert, null if not found
  * @param {boolean} p.kccFound
  * @param {string} p.kindles        summary of the last Kindle scan
  * @param {string} p.log            end of the log
@@ -67,7 +68,7 @@ async function buildDiagnostics({ version, updateMode, settings, ebookConvert, k
     `System: ${describeSystem()}`,
     `Electron: ${v.electron}, Chromium ${v.chrome}, Node ${v.node}`,
     `Server: ${describeServer(settings)}`,
-    `Calibre: ${calibre || "not found"}`,
+    `Calibre: ${calibre || "not found"}${settings.calibrePath ? ", path set in Settings" : ""}`,
     `KCC: ${kccFound ? "found" : "not found"}`,
     `Comics: converter ${settings.comicConverter || "auto"}, model ${settings.kccProfile || "KPW5"}, manga ${settings.comicManga ? "on" : "off"}, colour ${settings.comicColor ? "on" : "off"}`,
     `Automatic updates: ${settings.autoCheckUpdates === false ? "off" : "on"}`,

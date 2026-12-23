@@ -10,6 +10,7 @@ Versions correspond to git tags.
 ## [Unreleased]
 
 ### Added
+- New Calibre tab in Settings: if ABS2Kindle can't find Calibre by itself, such as a portable copy or an unusual install folder, enter where it is. Leave it empty and Calibre is found automatically, as before
 - Windows: Kindles that show up as a drive letter, which older models do, are now found
 - Windows: a Kindle you have renamed is now found
 - Library picker: if your server has more than one library with ebooks, choose which one to show from the sidebar. The app remembers your choice

@@ -94,6 +94,8 @@ The .deb, .rpm and pacman packages can't update themselves. They tell you when a
 
 If Calibre is missing, **Settings** in the sidebar turns amber and the Settings page shows a download link. Restart ABS2Kindle after installing it.
 
+**Calibre in an unusual place:** if Calibre is installed but ABS2Kindle doesn't find it, such as a portable copy, open the **Calibre** tab in **Settings** and enter the path to its folder or to `ebook-convert`. Leave the setting empty to find Calibre automatically.
+
 ### Optional: Kindle Comic Converter
 
 Comics work with Calibre alone. For sharper, full-screen pages and Kindle's panel view, install KCC's command-line tool, `kcc-c2e`:
@@ -167,7 +169,7 @@ Click your Kindle in the sidebar to see what's on it. Books sent from ABS2Kindle
 
 ## Settings
 
-Settings has four tabs: **Server** (address and sign-in), **Comics**, **Updates** and **Help**.
+Settings has five tabs: **Server** (address and sign-in), **Calibre**, **Comics**, **Updates** and **Help**.
 
 | Setting | What it does |
 |---|---|
@@ -176,6 +178,7 @@ Settings has four tabs: **Server** (address and sign-in), **Comics**, **Updates*
 | **Save** | Saves the API key |
 | **Test Connection** | Checks the address and key, and says how many libraries it found |
 | **Sign in with SSO** | Opens your server's login page (OIDC / SSO only) |
+| **Calibre path** | Where Calibre is, if ABS2Kindle doesn't find it by itself: its folder, or the full path to `ebook-convert`. The line below it says whether it was found. While a path is set, only that path is used |
 | **Comic converter** | **Automatic** uses KCC if it's installed and falls back to Calibre if KCC fails. **Calibre** always uses Calibre. **Kindle Comic Converter only** never falls back, so you see KCC's error if it fails |
 | **Kindle model (used by KCC)** | Tells KCC your screen size. Has no effect on Calibre |
 | **KCC command path** | Where `kcc-c2e` is, if it isn't on your `PATH`. The line under **Comic converter** says whether it was found |
@@ -220,7 +223,7 @@ For the details of the ASIN step, see [`.vscode/notes/azw3-asin-injection.md`](.
 Another app is using the Kindle, usually a file manager window showing it. Close that window and send again. On KDE this shouldn't happen, because ABS2Kindle shares KDE's own connection to the Kindle.
 
 **"Calibre not found"**
-Install Calibre (see [Requirements](#installing-calibre)) and restart ABS2Kindle.
+Install Calibre (see [Requirements](#installing-calibre)) and restart ABS2Kindle. If it's already installed, enter its location in the **Calibre** tab of **Settings**. If you've set a **Calibre path**, check that it's right, or clear it.
 
 **A book shows a plain cover on the Kindle**
 The book had no ASIN in Audiobookshelf when it was sent. Add one in Audiobookshelf, remove the book from the Kindle, and send it again.

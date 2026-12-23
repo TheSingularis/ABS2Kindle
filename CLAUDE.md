@@ -33,7 +33,7 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 
 | Path | What it does |
 | --- | --- |
-| `src/main.js` | Main process: window, every IPC handler, Calibre detection, OIDC sign-in, the send pipeline, Kindle book listing and deletion, Windows ASIN cache |
+| `src/main.js` | Main process: window, every IPC handler, OIDC sign-in, the send pipeline, Kindle book listing and deletion, Windows ASIN cache |
 | `src/preload.js` | `contextBridge` exposes `window.api` to the renderer. Every new IPC channel needs an entry here |
 | `src/lib/settings.js` | `settingsStore` (one shared object), `loadSettings()`, `saveSettings()` (merge then write) |
 | `src/lib/auth.js` | `createAuth()`: picks the token for each ABS call (`withToken`), renews SSO access tokens and retries once on 401 |
@@ -45,13 +45,14 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/kindle-transfer.js` | Format sniffing, `ebook-convert`, ASIN read/write in EXTH 113, `copyToKindle()` for each device type |
 | `src/lib/updater.js` | Updates: `runVelopackStartup()` (first line of `main.js`) and `createUpdater()` |
 | `src/lib/legacy-install.js` | `removeOldWindowsInstall()`: Velopack's after-install hook runs the old NSIS uninstaller, so the new installer replaces an old install |
+| `src/lib/calibre.js` | `detectCalibre()` (status for Settings) and `resolveEbookConvert()` (command to run): the `calibrePath` setting, or Windows install folders / `PATH` when it's empty |
 | `src/lib/window-icon.js` | `setWindowIcons()`: gives each window its icon on Linux (`src/assets/icon.png`), because an AppImage has no installed menu entry to supply it. Set again on every `show`, or Wayland drops it |
 | `src/lib/log.js` | The log file (`logs/abs2kindle.log` in userData, plus one `.old`, 512 KB each). `startLog()` copies `console.*` into it; `logIpcFailures()` logs every IPC result with an `error`, never the arguments |
 | `src/lib/redact.js` | `createRedactor()`: removes secrets, addresses, user names, devices and book titles before a line is written |
 | `src/lib/diagnostics.js` | `buildDiagnostics()`: the text behind Copy Diagnostics |
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
-| `test/` | `comic.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `updater.test.js`, `legacy-install.test.js`, `log.test.js` and `window-icon.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `test/` | `calibre.test.js`, `comic.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `updater.test.js`, `legacy-install.test.js`, `log.test.js` and `window-icon.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/release-notes.js` | Release body for a tag: its CHANGELOG block plus install notes. `release.yml` uses it and names the release `ABS2Kindle vX.Y.Z (Patch release)` |
 | `scripts/check-exe-icon.js` | Fails when a Windows `.exe` lacks the app icon. `build.yml` runs it on the app and the installer |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
@@ -65,6 +66,7 @@ Stored at `app.getPath("userData")/settings.json` (the app sets its name to `ABS
 
 - `serverUrl`, `apiKey`, `authMethod` (`"apikey"` or `"oidc"`)
 - `accessToken`, `refreshToken`: the SSO session (ABS 2.26+). `get-settings` never returns `refreshToken`; it adds `authToken`, the token to use in cover URLs
+- `calibrePath` (empty means automatic; a path that doesn't lead to `ebook-convert` is reported as Calibre missing, with no fallback)
 - `comicConverter` (`auto` | `calibre` | `kcc`), `kccPath`, `kccProfile` (a key of `KCC_PROFILES`), `comicManga`, `comicColor`
 - `autoCheckUpdates` (missing means on)
 - `libraryId`: the book library picked in the sidebar (missing or gone from the server means the first one with ebooks; `get-libraries` sets `hasEbooks` on each)
@@ -147,7 +149,7 @@ Releases ship two kinds of package:
 - `contextIsolation: true`, `nodeIntegration: false`; the renderer only reaches Node through `window.api`.
 - Frameless window: `#titlebar` holds the wordmark and the minimise / maximise / close buttons.
 - Views: Home (ABS personalised shelves), Library (grid with search, sort, filter), Kindle (books on a device), Settings. `showView(name)` switches them.
-- Settings has tabs (`.settings-tab` / `#settings-panel-<name>`: `server`, `comics`, `updates`, `help`); `showSettingsTab(name)` switches them. A new setting goes in the panel it belongs to, or a new tab. The auth pill slider measures its buttons, so it is repositioned whenever the Server tab is shown.
+- Settings has tabs (`.settings-tab` / `#settings-panel-<name>`: `server`, `calibre`, `comics`, `updates`, `help`); `showSettingsTab(name)` switches them. A new setting goes in the panel it belongs to, or a new tab. The auth pill slider measures its buttons, so it is repositioned whenever the Server tab is shown.
 - `selectedBooks` (item id → item) is shared by Home and the library grid and survives re-renders, view changes and library changes. Change it through `toggleBookSelection()` / `clearSelection()`; never clear it when drawing.
 - `hasEbook(item)` reads `media.ebookFormat`, which ABS leaves out of list responses when an item has no main ebook. Items without one only show under the "No ebook" filter.
 - `confirmDialog({ title, body, confirmLabel })` asks before something that can't be undone. Cancel has the focus.

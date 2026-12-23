@@ -214,3 +214,18 @@ test("describeKindles covers no Kindle and a failed scan", () => {
     "Kindle via mounted folder, error: scan-failed",
   );
 });
+
+test("diagnostics cope with a Calibre path that is wrong, and don't show it", async () => {
+  const text = await buildDiagnostics({
+    version: "0.2.5",
+    updateMode: "notify",
+    settings: { ...settings(), calibrePath: "/opt/my-calibre" },
+    ebookConvert: null,
+    kccFound: false,
+    kindles: "no Kindle found",
+    log: "",
+    redact: make().redact,
+  });
+  assert.match(text, /Calibre: not found, path set in Settings/);
+  assert.doesNotMatch(text, /my-calibre/);
+});

@@ -8,36 +8,6 @@ const DOLPHIN_BLOCKING_ERROR = "DOLPHIN_BLOCKING";
 const CALIBRE_NOT_FOUND_ERROR = "CALIBRE_NOT_FOUND";
 
 /**
- * Resolve the ebook-convert executable path.
- * On Windows, Calibre is typically not in PATH, so we probe known install dirs.
- */
-function resolveEbookConvert() {
-  if (process.platform === "win32") {
-    const candidates = [
-      path.join(
-        process.env["ProgramFiles"] || "C:\\Program Files",
-        "Calibre2",
-        "ebook-convert.exe",
-      ),
-      path.join(
-        process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)",
-        "Calibre2",
-        "ebook-convert.exe",
-      ),
-      path.join(
-        process.env["LOCALAPPDATA"] || "",
-        "Calibre2",
-        "ebook-convert.exe",
-      ),
-    ];
-    for (const candidate of candidates) {
-      if (fs.existsSync(candidate)) return candidate;
-    }
-  }
-  return "ebook-convert";
-}
-
-/**
  * Detect the ebook format of a downloaded file from its magic bytes as the download endpoint returns a raw binary stream with no file extension.
  * Returns 'epub', 'mobi', or 'unknown'.
  * EPUB files are ZIP archives (PK\x03\x04 magic).
@@ -67,13 +37,15 @@ function detectEbookFormat(filePath) {
 
 /**
  * Convert an EPUB to AZW3 using Calibre's ebook-convert.
+ * ebookConvert is the command to run, or null if it wasn't found.
  * Throws if ebook-convert is not installed or the conversion fails.
  */
-function convertEpubToAzw3(epubPath, azw3Path) {
+async function convertEpubToAzw3(epubPath, azw3Path, ebookConvert) {
+  if (!ebookConvert) throw new Error(CALIBRE_NOT_FOUND_ERROR);
   if (fs.existsSync(azw3Path)) fs.unlinkSync(azw3Path);
   return new Promise((resolve, reject) => {
     execFile(
-      resolveEbookConvert(),
+      ebookConvert,
       [epubPath, azw3Path, "--output-profile=kindle_pw3"],
       { timeout: 180_000 },
       (err) => {
@@ -351,7 +323,6 @@ function copyToKindleWindows(srcPath, deviceName, storageName, filename) {
 module.exports = {
   DOLPHIN_BLOCKING_ERROR,
   CALIBRE_NOT_FOUND_ERROR,
-  resolveEbookConvert,
   detectEbookFormat,
   convertEpubToAzw3,
   injectAsinIntoAzw3,

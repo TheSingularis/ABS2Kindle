@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld("api", {
   testConnection: (opts) => ipcRenderer.invoke("test-connection", opts),
   checkOidcAvailable: (opts) =>
     ipcRenderer.invoke("check-oidc-available", opts),
-  checkCalibre: () => ipcRenderer.invoke("check-calibre"),
+  checkCalibre: (opts) => ipcRenderer.invoke("check-calibre", opts),
   checkKcc: (opts) => ipcRenderer.invoke("check-kcc", opts),
   onCalibreStatus: (callback) => {
     const handler = (_, data) => callback(data);

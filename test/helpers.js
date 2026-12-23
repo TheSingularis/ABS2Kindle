@@ -252,7 +252,7 @@ function loadApp(root) {
     state.downloads = [];
     state.copies = [];
     state.sendDir = fs.mkdtempSync(path.join(os.tmpdir(), "abs2k_sent_"));
-    for (const k of ["comicConverter", "comicManga", "comicColor", "kccProfile", "kccPath"]) delete settingsStore[k];
+    for (const k of ["comicConverter", "comicManga", "comicColor", "kccProfile", "kccPath", "calibrePath"]) delete settingsStore[k];
     Object.assign(settingsStore, settings);
     const events = [];
     const event = { sender: { send: (_ch, data) => events.push(data) } };

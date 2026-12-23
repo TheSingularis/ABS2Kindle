@@ -1092,7 +1092,10 @@ function updateTransferRow(itemId, status, title, error, current, total) {
     const { row, iconWrap, stepEl } = entry;
 
     // Update step label
-    if (status === "calibre-missing") {
+    if (status === "calibre-missing" && settingsForRenderer.calibrePath) {
+      stepEl.textContent =
+        "Calibre not found — check the Calibre path in Settings";
+    } else if (status === "calibre-missing") {
       stepEl.innerHTML = `Calibre not found — <a href="https://calibre-ebook.com/download" target="_blank">download Calibre</a>`;
     } else {
       stepEl.textContent =
@@ -1158,8 +1161,9 @@ function finalizeTransferOverlay(succeeded, failed) {
   if (dolphinBlocking) {
     titleEl.textContent = "Device busy — close Dolphin and retry";
   } else if (calibreMissing) {
-    titleEl.textContent =
-      "Calibre is required — see download link in book rows";
+    titleEl.textContent = settingsForRenderer.calibrePath
+      ? "Calibre not found — check its path in Settings"
+      : "Calibre is required — see download link in book rows";
   } else if (failed.length === 0) {
     titleEl.textContent = `${succeeded.length} book${succeeded.length > 1 ? "s" : ""} sent successfully`;
   } else if (succeeded.length === 0) {
@@ -1734,8 +1738,22 @@ window.addEventListener("DOMContentLoaded", async () => {
   // ── Calibre presence banner ─────────────────────────────────
   // The main process probes for ebook-convert at startup and fires
   // calibre-status once the renderer is ready. We also re-check on demand
-  // when the user navigates to Settings (covers the "just installed" case).
-  function setCalibreBanner(found, downloadUrl) {
+  // when the user navigates to Settings (covers the "just installed" case)
+  // or changes the Calibre path. customPath is empty when automatic.
+  function setCalibreStatus({ found, path, customPath, downloadUrl }) {
+    document.getElementById("calibre-banner-title").textContent = customPath
+      ? "Calibre was not found at the path you set."
+      : "Calibre is not installed.";
+    document.getElementById("calibre-banner-hint").textContent = customPath
+      ? "Correct the path in the Calibre tab below, or clear it to find Calibre automatically."
+      : "After installing, restart ABS2Kindle. If it still isn't found, enter its location in the Calibre tab below.";
+    const status = document.getElementById("calibre-status");
+    status.textContent = found
+      ? `Calibre found: ${path}`
+      : customPath
+        ? "Calibre's ebook-convert tool isn't at this path."
+        : "";
+    status.className = `settings-hint${found ? " ok" : customPath ? "" : " hidden"}`;
     document
       .getElementById("calibre-banner")
       .classList.toggle("hidden", found);
@@ -1745,14 +1763,24 @@ window.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  window.api.onCalibreStatus(({ found, downloadUrl }) =>
-    setCalibreBanner(found, downloadUrl)
-  );
+  window.api.onCalibreStatus(setCalibreStatus);
 
   // Re-check every time the user opens Settings so a freshly installed
   // Calibre is reflected without needing a full app restart.
   document.getElementById("nav-settings").addEventListener("click", async () => {
-    const { found, downloadUrl } = await window.api.checkCalibre();
-    setCalibreBanner(found, downloadUrl);
+    setCalibreStatus(await window.api.checkCalibre());
   }, { capture: true });
+
+  const calibrePathInput = document.getElementById("input-calibre-path");
+  calibrePathInput.value = settingsForRenderer.calibrePath || "";
+  let calibrePathTimer = null;
+  calibrePathInput.addEventListener("input", () => {
+    clearTimeout(calibrePathTimer);
+    calibrePathTimer = setTimeout(async () => {
+      const calibrePath = calibrePathInput.value.trim();
+      await window.api.saveSettings({ calibrePath });
+      settingsForRenderer.calibrePath = calibrePath;
+      setCalibreStatus(await window.api.checkCalibre({ calibrePath }));
+    }, 500);
+  });
 });
