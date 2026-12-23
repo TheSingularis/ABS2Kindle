@@ -26,6 +26,7 @@ Versions correspond to git tags.
 - Search waits until you stop typing before it updates the results
 
 ### Fixed
+- The AppImage shows the ABS2Kindle icon in the KDE taskbar and window switcher, instead of a generic one
 - Removing a book from your Kindle now asks first, and warns you when the file may be your only copy
 - Your selected books stay selected when you search, sort, filter, change view or refresh your Kindle
 - Linux: ABS2Kindle no longer disappears from your app menu after the first launch when installed from the .deb, .rpm or pacman package. The hidden entry left by older versions is removed the next time you start the app

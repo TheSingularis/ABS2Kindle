@@ -46,15 +46,17 @@ On a non-NixOS Linux machine, run `npx electron .` instead of `npm start`.
 | `src/lib/updater.js` | Updates: `runVelopackStartup()` (first line of `main.js`) and `createUpdater()` |
 | `src/lib/legacy-install.js` | `removeOldWindowsInstall()`: Velopack's after-install hook runs the old NSIS uninstaller, so the new installer replaces an old install |
 | `src/lib/calibre.js` | `detectCalibre()` (status for Settings) and `resolveEbookConvert()` (command to run): the `calibrePath` setting, or Windows install folders / `PATH` when it's empty |
+| `src/lib/window-icon.js` | `setWindowIcons()`: gives each window its icon on Linux (`src/assets/icon.png`), because an AppImage has no installed menu entry to supply it. Set again on every `show`, or Wayland drops it |
 | `src/lib/log.js` | The log file (`logs/abs2kindle.log` in userData, plus one `.old`, 512 KB each). `startLog()` copies `console.*` into it; `logIpcFailures()` logs every IPC result with an `error`, never the arguments |
 | `src/lib/redact.js` | `createRedactor()`: removes secrets, addresses, user names, devices and book titles before a line is written |
 | `src/lib/diagnostics.js` | `buildDiagnostics()`: the text behind Copy Diagnostics |
 | `src/lib/comic.js` | CBZ/CBR/CB7 and PDF: container sniffing, picking the comic file in an item, Calibre or KCC conversion |
 | `src/renderer/` | `index.html` (shell and inline Feather SVG sprite), `app.js` (all UI logic), `style.css` (all styles) |
-| `test/` | `calibre.test.js`, `comic.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `updater.test.js`, `legacy-install.test.js` and `log.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
+| `test/` | `calibre.test.js`, `comic.test.js`, `kindle-detect.test.js` (stand-in `kioclient5`, `dbus-send` and `jmtpfs`; the Windows scan needs `pwsh`), `auth.test.js`, `updater.test.js`, `legacy-install.test.js`, `log.test.js` and `window-icon.test.js` (unit), `send-to-kindle.test.js` (end to end), `helpers.js` (fixtures, EXTH reader, harness) |
 | `scripts/release-notes.js` | Release body for a tag: its CHANGELOG block plus install notes. `release.yml` uses it and names the release `ABS2Kindle vX.Y.Z (Patch release)` |
+| `scripts/check-exe-icon.js` | Fails when a Windows `.exe` lacks the app icon. `build.yml` runs it on the app and the installer |
 | `scripts/test-transfer.js` | Manual end-to-end transfer against a real server, configured by environment variables |
-| `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
+| `build/icon.svg` | App icon source. `build/icons/<n>x<n>.png` (Linux), `build/icon.ico` (Windows), `build/icon.png` (1024px), `src/assets/icon.png` (the window icon, same file as `256x256.png`) and the Flatpak and README PNGs are rendered from it; re-render all of them when it changes |
 | `build/flatpak/` | Flatpak manifest, `.desktop` file, metainfo, icon. Not usable yet: Calibre isn't reachable from the sandbox |
 | `.github/workflows/` | `build.yml` (Velopack AppImage + Windows Setup.exe on push to main and PRs), `upgrade-test.yml` (old Windows install → new installer), `release.yml` (on `vX.Y` / `vX.Y.Z` tags), `cleanup-storage.yml` |
 

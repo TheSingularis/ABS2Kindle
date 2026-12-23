@@ -91,6 +91,10 @@ jobs:
                   --delta None
                   --outputDir releases
 
+            - name: Check the icon in the app and installer (Windows)
+              if: runner.os == 'Windows'
+              run: node scripts/check-exe-icon.js dist/win-unpacked/ABS2Kindle.exe releases/ABS2Kindle-win-Setup.exe
+
             - name: Upload artifact
               uses: actions/upload-artifact@v4
               with:
