@@ -29,6 +29,7 @@ ABS2Kindle is a desktop app for Linux and Windows. Pick books from your Audioboo
 - [How sending works](#how-sending-works)
 - [Troubleshooting](#troubleshooting)
 - [Building from source](#building-from-source)
+- [Support](#support)
 - [Credits](#credits)
 - [Licence](#licence)
 
@@ -321,6 +322,10 @@ To test an update without publishing it, pack two versions into the same `releas
 The app is plain HTML, CSS and JavaScript on Electron, with no frontend framework. `src/main.js` is the main process, `src/lib/` holds the Audiobookshelf client, Kindle detection, transfer and comic code, and `src/renderer/` is the interface.
 
 Pushes and pull requests build the AppImage and the Windows installer in GitHub Actions. Pushing a `v*` tag builds every package, packs the AppImage and the Windows installer with Velopack, and publishes them all as a release. Installed copies find the new version there.
+
+## Support
+
+ABS2Kindle is free. If you find it useful, you can [support it on Ko-fi](https://ko-fi.com/thesingularis). The same link is on the **Help** tab in **Settings**.
 
 ## Credits
 
